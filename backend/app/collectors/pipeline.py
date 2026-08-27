@@ -1,0 +1,249 @@
+import asyncio
+from datetime import datetime, date, timezone
+
+from sqlalchemy import select, func
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.collectors.base import BaseCollector, NormalizedNewsItem
+from app.collectors.classifier import NewsClassifier
+from app.collectors.cleaner import NewsCleaner
+from app.collectors.content_fetcher import fetch_article_content
+from app.collectors.deduplicator import NewsDeduplicator
+from app.core.logging import logger
+from app.models.category import Category
+from app.models.news import News
+
+from app.services.translator import translate_title
+
+# ═══════════════════════════════════════════════════════════════
+# HARD BUSINESS RULE — DO NOT CHANGE THIS VALUE
+# 每日新抓取新闻上限，硬性业务约束，绝对不得超过 5 条。
+# 修改此值需要用户（vivi）明确书面授权。
+# ═══════════════════════════════════════════════════════════════
+DAILY_NEWS_LIMIT = 5
+
+
+class CollectionPipeline:
+    """Orchestrates the full news collection pipeline: fetch, clean,
+    classify, deduplicate, and persist."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        source,
+        collector: BaseCollector,
+    ) -> None:
+        self._session = session
+        self._source = source
+        self._collector = collector
+
+    async def run(self) -> dict:
+        """Execute the full collection pipeline for the configured source.
+
+        Returns:
+            A statistics dictionary with keys ``fetched``, ``new``,
+            ``duplicate``, ``failed``, and ``errors``.
+        """
+        stats: dict = {
+            "fetched": 0,
+            "new": 0,
+            "duplicate": 0,
+            "failed": 0,
+            "errors": [],
+        }
+
+        logger.info("Starting collection pipeline for source: {}", self._source.name)
+
+        try:
+            raw_items = await self._collector.fetch(self._source)
+        except Exception as exc:
+            logger.error("Fatal error fetching source {}: {}", self._source.name, exc)
+            stats["errors"].append(f"fetch error: {exc}")
+            return stats
+
+        stats["fetched"] = len(raw_items)
+        deduplicator = NewsDeduplicator(self._session)
+
+        # Check how many articles have already been collected today
+        today_start = datetime.combine(date.today(), datetime.min.time())
+        count_stmt = select(func.count()).select_from(News).where(
+            News.created_at >= today_start
+        )
+        count_result = await self._session.execute(count_stmt)
+        today_count = count_result.scalar() or 0
+        if today_count >= DAILY_NEWS_LIMIT:
+            logger.info(
+                "Daily limit reached ({}/{}). Skipping collection for '{}'.",
+                today_count, DAILY_NEWS_LIMIT, self._source.name,
+            )
+            stats["errors"].append(f"daily limit reached ({today_count}/{DAILY_NEWS_LIMIT})")
+            return stats
+        logger.info("Today's collection so far: {}/{}", today_count, DAILY_NEWS_LIMIT)
+
+        category_cache: dict[str, int | None] = {}
+
+        for raw_item in raw_items:
+            try:
+                normalized = await self._collector.parse(raw_item)
+            except Exception as exc:
+                logger.warning("Parse failed for item: {}", exc)
+                stats["failed"] += 1
+                stats["errors"].append(f"parse error: {exc}")
+                continue
+
+            # Save raw summary HTML before cleaning strips it — used as
+            # fallback content when the original-URL fetch fails.
+            raw_summary_html = normalized.summary or ""
+
+            try:
+                normalized = self._clean_item(normalized)
+            except Exception as exc:
+                logger.warning("Cleaning failed for item '{}': {}", normalized.title, exc)
+                stats["failed"] += 1
+                stats["errors"].append(f"clean error: {exc}")
+                continue
+
+            if not NewsCleaner.validate_item(normalized):
+                logger.debug("Item failed validation, skipping: {}", normalized.title)
+                stats["failed"] += 1
+                stats["errors"].append(f"validation failed: {normalized.title}")
+                continue
+
+            # --- Fetch full article content if RSS only provided a summary ---
+            if not normalized.content and normalized.original_url:
+                try:
+                    fetched = await asyncio.to_thread(
+                        fetch_article_content, normalized.original_url
+                    )
+                    if fetched:
+                        normalized.content = fetched
+                        logger.debug("Fetched article content for: {}", normalized.title)
+                except Exception as exc:
+                    logger.debug("Content fetch failed for '{}': {}", normalized.title, exc)
+
+            # --- Fallback: use the raw RSS summary/description HTML as content ---
+            if not normalized.content and raw_summary_html:
+                sanitized = NewsCleaner.sanitize_content(raw_summary_html)
+                if sanitized and len(sanitized) > 50:
+                    normalized.content = sanitized
+                    logger.debug(
+                        "Using RSS summary HTML as content for: {}",
+                        normalized.title,
+                    )
+
+            normalized.content_hash = NewsCleaner.compute_content_hash(
+                title=normalized.title,
+                source_name=self._source.name,
+                published_date=normalized.published_at,
+            )
+
+            normalized.category_slug = NewsClassifier.classify(
+                title=normalized.title,
+                summary=normalized.summary,
+            )
+
+            is_dup, reason = await deduplicator.is_duplicate(normalized)
+            if is_dup:
+                logger.debug("Skipping duplicate item: {} ({})", normalized.title, reason)
+                stats["duplicate"] += 1
+                continue
+
+            # Check daily limit before saving
+            if today_count + stats["new"] >= DAILY_NEWS_LIMIT:
+                logger.info(
+                    "Daily limit reached ({}/{}). Stopping collection for '{}'.",
+                    today_count + stats["new"], DAILY_NEWS_LIMIT, self._source.name,
+                )
+                break
+
+            try:
+                # --- Translate title to Chinese ---
+                original_title = normalized.title
+                normalized.title = await translate_title(normalized.title)
+                if normalized.title != original_title:
+                    logger.debug("Translated title: {} -> {}", original_title, normalized.title)
+
+                category_id = await self._resolve_category_id(
+                    normalized.category_slug, category_cache
+                )
+                news_record = self._build_news(normalized, category_id)
+                self._session.add(news_record)
+                # Commit each record individually so a single failure
+                # (e.g. duplicate URL) doesn't roll back the entire batch.
+                await self._session.commit()
+                stats["new"] += 1
+                logger.debug("Added new item: {}", normalized.title)
+            except Exception as exc:
+                await self._session.rollback()
+                logger.warning("Failed to create News record for '{}': {}", normalized.title, exc)
+                stats["failed"] += 1
+                stats["errors"].append(f"db error: {exc}")
+                continue
+
+        logger.info(
+            "Pipeline complete for source '{}': fetched={}, new={}, duplicate={}, failed={}",
+            self._source.name,
+            stats["fetched"],
+            stats["new"],
+            stats["duplicate"],
+            stats["failed"],
+        )
+
+        return stats
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _clean_item(item: NormalizedNewsItem) -> NormalizedNewsItem:
+        """Apply all cleaning steps to a normalized item in-place."""
+        item.title = NewsCleaner.normalize_title(item.title)
+        if item.summary:
+            item.summary = NewsCleaner.clean_html(item.summary)
+            item.summary = NewsCleaner.clean_whitespace(item.summary)
+            item.summary = NewsCleaner.truncate_summary(item.summary)
+        if item.content:
+            item.content = NewsCleaner.sanitize_content(item.content)
+        if item.original_url:
+            item.original_url = NewsCleaner.normalize_url(item.original_url)
+        if item.image_url:
+            item.image_url = NewsCleaner.normalize_url(item.image_url)
+        if item.author:
+            item.author = NewsCleaner.clean_whitespace(item.author)
+        return item
+
+    async def _resolve_category_id(
+        self,
+        slug: str | None,
+        cache: dict[str, int | None],
+    ) -> int | None:
+        """Look up the category ID for *slug*, using an in-memory cache."""
+        if slug is None:
+            return None
+        if slug in cache:
+            return cache[slug]
+
+        stmt = select(Category.id).where(Category.slug == slug).limit(1)
+        result = await self._session.execute(stmt)
+        category_id = result.scalar_one_or_none()
+        cache[slug] = category_id
+        return category_id
+
+    def _build_news(self, item: NormalizedNewsItem, category_id: int | None) -> News:
+        """Construct a News ORM instance from a normalized item."""
+        return News(
+            source_id=self._source.id,
+            category_id=category_id,
+            external_id=item.external_id,
+            title=item.title,
+            summary=item.summary,
+            content=item.content,
+            original_url=item.original_url,
+            image_url=item.image_url,
+            author=item.author,
+            published_at=item.published_at or datetime.now(timezone.utc),
+            language=item.language,
+            content_hash=item.content_hash,
+            status="published",
+        )

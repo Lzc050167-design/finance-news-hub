@@ -1,0 +1,62 @@
+[
+  {
+    "external_id": "mock-ai-001",
+    "title": "OpenAI Unveils GPT-5 with Breakthrough Reasoning Capabilities",
+    "summary": "<p>The latest model from OpenAI demonstrates significant advances in multi-step reasoning, coding, and scientific analysis. Industry experts say this could reshape the AI landscape.</p>",
+    "content": "<p>OpenAI has officially launched GPT-5, its most capable language model to date. The model shows remarkable improvements in logical reasoning, mathematical problem-solving, and code generation. Early benchmarks suggest a 40% improvement over its predecessor across standard evaluation metrics.</p><p>CEO Sam Altman stated that GPT-5 represents a step change in artificial intelligence capabilities.</p>",
+    "original_url": "https://example.com/news/openai-gpt5-launch",
+    "image_url": "https://example.com/images/gpt5-launch.jpg",
+    "author": "Jane Smith",
+    "published_at": "2025-06-15T09:30:00Z",
+    "language": "en",
+    "extra": {"tags": ["AI", "GPT", "technology"]}
+  },
+  {
+    "external_id": "mock-stocks-001",
+    "title": "A股三大指数集体上涨 科技板块领涨",
+    "summary": "沪深两市成交额突破1.2万亿元，科技股表现强劲。分析师认为市场情绪正在改善，建议关注AI和半导体板块。",
+    "content": "周一A股市场迎来大幅上涨，上证指数收涨2.3%，深证成指上涨3.1%，创业板指涨幅达到3.8%。两市合计成交额突破1.2万亿元人民币，创下近三个月新高。科技板块领涨，多只AI概念股涨停。",
+    "original_url": "https://example.com/news/a-share-rally-20250615",
+    "image_url": "https://example.com/images/a-share-chart.jpg",
+    "author": "李明",
+    "published_at": "2025-06-15T07:00:00Z",
+    "language": "zh",
+    "extra": {"tags": ["A股", "股市", "科技"]}
+  },
+  {
+    "external_id": "mock-macro-001",
+    "title": "Federal Reserve Holds Interest Rates Steady Amid Mixed Economic Signals",
+    "summary": "The Fed maintained its benchmark rate at 5.25-5.50% citing persistent inflation concerns balanced against slowing GDP growth. Chair Powell signaled potential cuts later this year if inflation continues to moderate.",
+    "content": "The Federal Reserve concluded its two-day policy meeting by keeping the federal funds rate unchanged. In its statement, the committee noted that inflation has eased somewhat but remains above the 2% target. Economic growth has moderated from the strong pace seen in late 2024.",
+    "original_url": "https://example.com/news/fed-rate-decision-june-2025",
+    "image_url": "https://example.com/images/fed-building.jpg",
+    "author": "Michael Chen",
+    "published_at": "2025-06-14T18:00:00Z",
+    "language": "en",
+    "extra": {"tags": ["Fed", "interest rate", "macroeconomy"]}
+  },
+  {
+    "external_id": "mock-realestate-001",
+    "title": "一线城市楼市回暖 北京上海成交量创年内新高",
+    "summary": "在一系列政策刺激下，北京、上海等一线城市房地产市场出现明显回暖迹象。6月第一周成交量环比上涨35%，但房价整体保持平稳。",
+    "content": "最新数据显示，受降低首付比例和贷款利率下调等政策影响，一线城市楼市成交活跃度显著提升。北京二手房成交量连续三周环比上涨，上海新房认购量也创下年内新高。不过分析人士指出，房价尚未出现明显上涨动力。",
+    "original_url": "https://example.com/news/china-property-recovery-202506",
+    "image_url": "https://example.com/images/china-skyline.jpg",
+    "author": "王芳",
+    "published_at": "2025-06-13T10:00:00Z",
+    "language": "zh",
+    "extra": {"tags": ["楼市", "房地产", "政策"]}
+  },
+  {
+    "external_id": "mock-newenergy-001",
+    "title": "Global Battery Market Surges as EV Sales Break Records in Q1 2025",
+    "summary": "Electric vehicle sales reached 4.2 million units globally in Q1 2025, driving unprecedented demand for lithium-ion batteries. CATL and BYD lead the battery supply chain.",
+    "content": "The global electric vehicle market continued its explosive growth trajectory with Q1 2025 sales reaching 4.2 million units, a 38% year-over-year increase. China remains the largest market accounting for over 60% of global EV sales. The surge in vehicle production has intensified demand for battery materials and components.",
+    "original_url": "https://example.com/news/global-ev-battery-surge-q1-2025",
+    "image_url": "https://example.com/images/ev-battery-factory.jpg",
+    "author": "Sarah Johnson",
+    "published_at": "2025-06-12T14:00:00Z",
+    "language": "en",
+    "extra": {"tags": ["EV", "battery", "new-energy"]}
+  }
+]
