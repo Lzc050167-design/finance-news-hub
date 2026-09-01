@@ -12,13 +12,7 @@ import DefaultLayout from '@/layouts/DefaultLayout.vue'
 </script>
 
 <style>
-body {
-  margin: 0;
-  font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  background: #020617;
-  color: #f1f5f9;
-}
-
+/* Body bg/font handled by Tailwind @layer base in tailwind.css */
 #app {
   min-height: 100vh;
   display: flex;

@@ -1,20 +1,36 @@
 <template>
-  <el-card class="news-card" shadow="hover" @click="goToDetail">
-    <div class="news-card-body">
-      <div class="news-image">
-        <img :src="displayImage" :alt="news.title" :class="{ 'fallback-logo': imgError || !news.image_url }" @error="handleImgError" />
+  <article class="card-hover group rounded-2xl bg-stone-900 border border-stone-800 overflow-hidden cursor-pointer" @click="goToDetail">
+    <div class="aspect-video bg-gradient-to-br from-stone-800 to-stone-900 relative overflow-hidden">
+      <!-- Image or fallback icon -->
+      <div v-if="news.image_url && !imgError" class="absolute inset-0">
+        <img :src="news.image_url" :alt="news.title" class="w-full h-full object-cover" @error="handleImgError" />
       </div>
-      <div class="news-content">
-        <h3 class="news-title">{{ news.title }}</h3>
-        <p class="news-summary">{{ truncatedSummary }}</p>
-        <div class="news-meta">
-          <el-tag size="small" type="info">{{ news.source_name }}</el-tag>
-          <el-tag size="small" v-if="news.category_name">{{ news.category_name }}</el-tag>
-          <span class="news-time">{{ formatDate(news.published_at) }}</span>
-        </div>
+      <div v-else class="absolute inset-0 flex items-center justify-center">
+        <svg class="w-12 h-12 text-stone-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/>
+        </svg>
+      </div>
+      <!-- Category badge -->
+      <div v-if="news.category_name" class="absolute top-3 left-3">
+        <span class="px-2.5 py-1 rounded-full text-xs font-medium" :class="categoryBadgeClass">
+          {{ news.category_name }}
+        </span>
       </div>
     </div>
-  </el-card>
+    <div class="p-5">
+      <div class="flex items-center gap-2 text-xs text-stone-500 mb-3">
+        <span class="font-medium text-primary-400">{{ news.source_name }}</span>
+        <span>&middot;</span>
+        <time>{{ formatTime(news.published_at) }}</time>
+      </div>
+      <h3 class="text-lg font-semibold text-white group-hover:text-primary-400 transition-colors line-clamp-2 mb-2">
+        {{ news.title }}
+      </h3>
+      <p v-if="truncatedSummary" class="text-sm text-stone-400 line-clamp-2">
+        {{ truncatedSummary }}
+      </p>
+    </div>
+  </article>
 </template>
 
 <script setup lang="ts">
@@ -27,41 +43,7 @@ const props = defineProps<{
 }>()
 
 const router = useRouter()
-
-// Brand colors for known sources
-const brandColors: Record<string, string> = {
-  '澎湃新闻': '#d32f2f',
-  '华尔街见闻': '#1565c0',
-  '东方财富': '#e65100',
-  '掘金': '#2979ff',
-  '知乎': '#0288d1',
-  'GitHub': '#333333',
-  '今日头条': '#d32f2f',
-}
-const defaultColor = '#78909c'
-
-function makeLogo(name: string): string {
-  const color = brandColors[name] || defaultColor
-  // Estimate text width: Chinese ~1em, English/digits ~0.6em
-  let estWidth = 0
-  for (const ch of name) {
-    estWidth += /[\u4e00-\u9fff\u3000-\u303f]/.test(ch) ? 1 : 0.6
-  }
-  const fontSize = Math.min(42, Math.max(14, Math.floor(160 / estWidth)))
-  // Strict sanitization: only allow alphanumeric, spaces, and common CJK ranges
-  const safeName = name.replace(/[^\w\s\u4e00-\u9fff\u3000-\u303f\uff00-\uffef&]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  return 'data:image/svg+xml,' + encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120"><rect width="200" height="120" rx="14" fill="${color}"/><text x="100" y="68" text-anchor="middle" fill="#fff" font-size="${fontSize}" font-weight="700" font-family="Arial,Helvetica,sans-serif">${safeName}</text></svg>`
-  )
-}
-
 const imgError = ref(false)
-
-const displayImage = computed(() => {
-  if (props.news.image_url && !imgError.value) return props.news.image_url
-  const name = props.news.source_name?.trim()
-  return name ? makeLogo(name) : makeLogo('News')
-})
 
 watch(() => props.news.image_url, () => {
   imgError.value = false
@@ -73,153 +55,39 @@ function handleImgError() {
 
 const truncatedSummary = computed(() => {
   if (!props.news.summary) return ''
-  const text = props.news.summary
-  return text.length > 150 ? text.slice(0, 150) + '...' : text
+  return props.news.summary.length > 120 ? props.news.summary.slice(0, 120) + '...' : props.news.summary
 })
 
-function formatDate(dateStr: string | null): string {
+// Category color mapping
+const categoryColors: Record<string, string> = {
+  '月度亮点': 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
+  'LLM 产品': 'bg-orange-500/20 text-orange-400 border border-orange-500/30',
+  '算力基础': 'bg-yellow-600/20 text-yellow-400 border border-yellow-600/30',
+  'AI Agent': 'bg-primary-500/20 text-primary-300 border border-primary-500/30',
+  '具身智能': 'bg-rose-500/20 text-rose-400 border border-rose-500/30',
+  '政策监管': 'bg-red-500/20 text-red-400 border border-red-500/30',
+  '并购融资': 'bg-amber-600/20 text-amber-400 border border-amber-600/30',
+  '开源项目': 'bg-lime-600/20 text-lime-400 border border-lime-600/30',
+}
+
+const categoryBadgeClass = computed(() => {
+  return categoryColors[props.news.category_name || ''] || 'bg-stone-500/20 text-stone-400 border border-stone-500/30'
+})
+
+function formatTime(dateStr: string | null): string {
   if (!dateStr) return ''
-  const date = new Date(dateStr)
-  return date.toLocaleDateString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
+  const d = new Date(dateStr)
+  const now = new Date()
+  const diff = now.getTime() - d.getTime()
+  const hours = Math.floor(diff / 3600000)
+  if (hours < 1) return '刚刚'
+  if (hours < 24) return hours + ' 小时前'
+  const days = Math.floor(hours / 24)
+  if (days < 7) return days + ' 天前'
+  return d.toLocaleDateString('zh-CN')
 }
 
 function goToDetail() {
   router.push(`/news/${props.news.id}`)
 }
 </script>
-
-<style scoped>
-.news-card {
-  cursor: pointer;
-  margin-bottom: 16px;
-  transition: transform .25s cubic-bezier(.16,1,.3,1), box-shadow .25s cubic-bezier(.16,1,.3,1), border-color .25s cubic-bezier(.16,1,.3,1);
-  background: rgba(15,23,42,0.45);
-  border: 1px solid rgba(148,163,184,0.08);
-  border-radius: 8px;
-}
-
-.news-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(34,197,94,0.3);
-  box-shadow: 0 4px 24px rgba(34,197,94,0.12), 0 0 0 1px rgba(34,197,94,0.15);
-}
-
-.news-card-body {
-  display: flex;
-  gap: 16px;
-}
-
-.news-image {
-  flex-shrink: 0;
-  width: 180px;
-  height: 120px;
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.news-image img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.news-image img.fallback-logo {
-  object-fit: contain;
-  padding: 10%;
-  background: #151b30;
-}
-
-.news-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-
-.news-title {
-  margin: 0 0 8px 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: #f1f5f9;
-  line-height: 1.4;
-}
-
-.news-summary {
-  margin: 0 0 12px 0;
-  font-size: 14px;
-  color: #94a3b8;
-  line-height: 1.6;
-}
-
-.news-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.news-time {
-  font-size: 12px;
-  color: #475569;
-}
-
-/* Mobile: stack vertically */
-@media (max-width: 768px) {
-  .news-card-body {
-    flex-direction: column;
-    gap: 10px;
-  }
-  .news-image {
-    width: 100%;
-    height: 150px;
-  }
-  .news-title {
-    font-size: 15px;
-    margin-bottom: 6px;
-  }
-  .news-summary {
-    font-size: 13px;
-    margin-bottom: 8px;
-    line-height: 1.5;
-  }
-  .news-meta {
-    gap: 6px;
-  }
-  .news-card {
-    margin-bottom: 12px;
-  }
-  .news-card :deep(.el-card__body) {
-    padding: 14px;
-  }
-}
-
-/* Small mobile */
-@media (max-width: 480px) {
-  .news-image {
-    height: 130px;
-  }
-  .news-title {
-    font-size: 14px;
-  }
-  .news-summary {
-    font-size: 12px;
-  }
-  .news-card :deep(.el-card__body) {
-    padding: 10px;
-  }
-}
-
-/* Tablet: smaller side image */
-@media (min-width: 769px) and (max-width: 1024px) {
-  .news-image {
-    width: 150px;
-    height: 100px;
-  }
-}
-</style>
