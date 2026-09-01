@@ -36,6 +36,137 @@ HEADLINE_PROMPT = (
     "正文内容：{content}"
 )
 
+# ── SEC EDGAR filing form type mapping ──────────────────────────────
+SEC_FORM_NAMES: dict[str, str] = {
+    "10-K": "年度报告",
+    "10-Q": "季度报告",
+    "8-K": "重大事件报告",
+    "13D": "持股超5%公告",
+    "13D/A": "持股变动修正公告",
+    "13G": "被动持股公告",
+    "13G/A": "被动持股修正公告",
+    "SC 13D": "持股超5%公告",
+    "SC 13D/A": "持股变动修正公告",
+    "SC 13G": "被动持股公告",
+    "SC 13G/A": "被动持股修正公告",
+    "S-1": "IPO注册声明",
+    "S-3": " shelf注册声明",
+    "DEF 14A": "股东委托书",
+    "4": "内部人交易报告",
+    "3": "内部人持股初始报告",
+    "SD": "冲突矿产报告",
+    "20-F": "外国发行人年报",
+    "6-K": "外国发行人重大报告",
+    "F-1": "外国发行人IPO",
+    "N-CSR": "基金年度报告",
+    "N-Q": "基金季度持仓",
+    "N-PORT": "基金投资组合报告",
+}
+
+
+def _detect_sec_filing(title: str) -> dict | None:
+    """Detect if a title is an SEC EDGAR filing and extract structured info.
+
+    Matches patterns like:
+      "13D/A表——AnKe Technology Co Ltd（0001844293）（提交方）"
+      "附表13D/A - Medirom Healthcare Technologies Inc.（0001819704）（标的公司）"
+      "8-K - Apple Inc."
+
+    Returns dict with keys: form_type, company, role, ci — or None if not a filing.
+    """
+    import re as _re
+
+    # Pattern 1: "13D/A表——Company（CI）（role）"
+    m = _re.match(
+        r'^([\d][\d\w/\s]*?)[表]?\s*[—\-–]+\s*(.+?)\s*[（(](\d{10})[）)]\s*[（(]([^）)]+?)[）)]',
+        title
+    )
+    if m:
+        form_raw = m.group(1).strip()
+        company = m.group(2).strip()
+        ci = m.group(3)
+        role = m.group(4).strip()
+        # Normalize form type
+        form_key = form_raw.replace("表", "").strip()
+        return {"form_type": form_key, "company": company, "ci": ci, "role": role}
+
+    # Pattern 2: "附表13D/A - Company（CI）（role）"
+    m = _re.match(
+        r'^附表?\s*([\d][\d\w/\s]*?)\s*[—\-–]\s*(.+?)\s*[（(](\d{10})[）)]\s*[（(]([^）)]+?)[）)]',
+        title
+    )
+    if m:
+        form_key = m.group(1).strip()
+        company = m.group(2).strip()
+        ci = m.group(3)
+        role = m.group(4).strip()
+        return {"form_type": form_key, "company": company, "ci": ci, "role": role}
+
+    # Pattern 3: "FormType - Company" (simpler format, handles hyphenated forms like 8-K, 10-K)
+    # Known SEC form types with hyphens or single digits
+    _KNOWN_FORMS = {
+        "8-K", "10-K", "10-Q", "20-F", "6-K", "F-1", "F-3", "F-4", "F-6",
+        "S-1", "S-3", "S-4", "S-8", "N-CSR", "N-Q", "N-PORT", "N-1A",
+        "N-2", "N-3", "N-4", "N-6", "DEF 14A", "PRE 14A",
+        "3", "4", "5",  # Insider trading forms
+    }
+    for _hf in sorted(_KNOWN_FORMS, key=len, reverse=True):
+        if title.startswith(_hf + " -") or title.startswith(_hf + " \u2014"):
+            rest = title[len(_hf):].lstrip(" \t\u2014-")
+            if rest:
+                return {"form_type": _hf, "company": rest.strip(), "ci": "", "role": ""}
+
+    m = _re.match(r'^([\d][\d\w/\s]*?)\s*[\u2014\-]{2,}\s*([A-Z][\w\s&\.,\'\-]+?)(?:\s*$)', title)
+    if m:
+        form_key = m.group(1).strip()
+        company = m.group(2).strip()
+        return {"form_type": form_key, "company": company, "ci": "", "role": ""}
+
+    return None
+
+
+def _optimize_sec_filing_title(info: dict) -> str:
+    """Generate a natural Chinese headline from parsed SEC filing info."""
+    form_type = info["form_type"]
+    company = info["company"]
+    role = info.get("role", "")
+
+    # Look up Chinese name for the form type
+    form_cn = SEC_FORM_NAMES.get(form_type, SEC_FORM_NAMES.get(f"SC {form_type}", ""))
+    if not form_cn:
+        form_cn = f"{form_type}文件"
+
+    # Determine the action verb based on role
+    if "提交方" in role or "filer" in role.lower():
+        action = "提交"
+    elif "标的" in role or "subject" in role.lower():
+        action = "涉及"
+    elif "报告方" in role or "reporting" in role.lower():
+        action = "报告"
+    else:
+        action = "发布"
+
+    # Build the headline: "Company + action + form_cn"
+    headline = f"{company}{action}{form_cn}"
+    return headline
+
+
+def optimize_structured_title(title: str) -> str | None:
+    """Try to optimize a structured/formulaic title into a natural Chinese headline.
+
+    Currently handles SEC EDGAR filing titles. Returns optimized title or None
+    if the title doesn't match any known pattern.
+    """
+    if not title:
+        return None
+
+    # SEC EDGAR filing detection
+    sec_info = _detect_sec_filing(title)
+    if sec_info:
+        return _optimize_sec_filing_title(sec_info)
+
+    return None
+
 
 async def generate_chinese_headline(title: str, content: str = "") -> str:
     """Use LLM to generate a concise Chinese headline summarizing the news.

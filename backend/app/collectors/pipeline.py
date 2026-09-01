@@ -13,7 +13,7 @@ from app.core.logging import logger
 from app.models.category import Category
 from app.models.news import News
 
-from app.services.translator import generate_chinese_headline
+from app.services.translator import generate_chinese_headline, optimize_structured_title
 
 # ═══════════════════════════════════════════════════════════════
 # 每日新抓取新闻上限
@@ -168,13 +168,21 @@ class CollectionPipeline:
                 break
 
             try:
-                # --- Generate Chinese headline from content ---
+                # --- Generate Chinese headline ---
                 original_title = normalized.title
-                normalized.title = await generate_chinese_headline(
-                    original_title, normalized.content or ""
-                )
-                if normalized.title != original_title:
-                    logger.debug("Headline: {} -> {}", original_title[:60], normalized.title)
+
+                # First try structured title optimization (SEC filings, etc.)
+                optimized = optimize_structured_title(original_title)
+                if optimized:
+                    normalized.title = optimized
+                    logger.debug("Structured title optimized: {} -> {}", original_title[:60], normalized.title)
+                else:
+                    # Fall back to LLM-based headline generation
+                    normalized.title = await generate_chinese_headline(
+                        original_title, normalized.content or ""
+                    )
+                    if normalized.title != original_title:
+                        logger.debug("Headline: {} -> {}", original_title[:60], normalized.title)
 
                 category_id = await self._resolve_category_id(
                     normalized.category_slug, category_cache
