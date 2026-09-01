@@ -187,7 +187,7 @@
 
         <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
           <button
-            v-for="(src, i) in sources"
+            v-for="src in sources"
             :key="src.id"
             class="card-hover group flex flex-col items-center p-4 rounded-xl bg-stone-800/50 border border-stone-700/50 hover:border-primary-500/50 transition-all"
             @click="filterBySource(src.id)"
@@ -310,9 +310,6 @@ function selectCategory(slug: string) {
   fetchNews()
 }
 
-function scrollToRecommended() {
-  recommendedRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
 function scrollToNews() {
   newsRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
