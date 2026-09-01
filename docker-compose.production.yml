@@ -11,7 +11,7 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
     volumes:
       - fnh_mysql_data:/var/lib/mysql
-    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-time-zone=+08:00
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 10s
@@ -125,6 +125,22 @@ services:
     depends_on:
       - backend
       - frontend
+    networks:
+      - fnh-net
+
+  rsshub:
+    image: docker.1ms.run/diygod/rsshub:latest
+    container_name: fnh-rsshub
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      CACHE_TYPE: redis
+      REDIS_URL: "redis://redis:6379/"
+      PUPPETEER_WS_ENDPOINT: ""
+      ALLOWLIST: "/cls/.*|/jiemian/.*|/sina/.*|/nbd/.*|/ifeng/.*|/qq/.*|/thepaper/.*|/ce\\.cn/.*|/stdaily/.*|/gov/.*|/github/.*"
+    depends_on:
+      redis:
+        condition: service_healthy
     networks:
       - fnh-net
 

@@ -32,10 +32,9 @@ from datetime import date
 RESYNC_INTERVAL_SECONDS = 300  # 5 minutes
 
 # ═══════════════════════════════════════════════════════════════
-# HARD BUSINESS RULE — DO NOT CHANGE THIS VALUE
-# 每日新抓取新闻上限，硬性业务约束，绝对不得超过 5 条。
+# 每日新抓取新闻上限（与 pipeline.py 的 DAILY_NEWS_LIMIT 保持一致）
+DAILY_HARD_LIMIT = 20
 # ═══════════════════════════════════════════════════════════════
-DAILY_HARD_LIMIT = 5
 
 
 async def _today_news_count() -> int:

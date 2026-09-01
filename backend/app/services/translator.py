@@ -23,6 +23,65 @@ BATCH_PROMPT = (
     "Titles:\n{titles}"
 )
 
+HEADLINE_PROMPT = (
+    "你是一位专业的中文财经新闻编辑。请根据以下新闻的原始标题和正文内容，"
+    "用一句简洁的中文标题概括这条新闻的核心内容。\n\n"
+    "要求：\n"
+    "- 标题控制在15-30个字\n"
+    "- 必须包含关键信息（公司名/人物/事件/数据等）\n"
+    "- 语言自然，像正规新闻网站的标题\n"
+    "- 如果正文内容不足，则基于原始标题翻译\n"
+    "- 只输出标题本身，不要引号、不要解释\n\n"
+    "原始标题：{title}\n"
+    "正文内容：{content}"
+)
+
+
+async def generate_chinese_headline(title: str, content: str = "") -> str:
+    """Use LLM to generate a concise Chinese headline summarizing the news.
+
+    Falls back to simple title translation if content is empty or LLM fails.
+    """
+    if not title:
+        return title
+
+    # If no content available, fall back to simple translation
+    if not content or len(content) < 30:
+        return await translate_title(title)
+
+    try:
+        # Truncate content to avoid excessive token usage (keep first ~1500 chars)
+        truncated = content[:1500]
+        async with httpx.AsyncClient(timeout=TRANSLATE_TIMEOUT) as client:
+            resp = await client.post(
+                f"{settings.LLM_BASE_URL}/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {settings.LLM_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": settings.LLM_MODEL,
+                    "messages": [
+                        {"role": "user", "content": HEADLINE_PROMPT.format(
+                            title=title, content=truncated
+                        )}
+                    ],
+                    "temperature": 0.3,
+                    "max_tokens": 150,
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            headline = data["choices"][0]["message"]["content"].strip().strip('"').strip("'")
+            if headline and len(headline) > 1:
+                logger.debug("Generated headline: '{}' from title: '{}'", headline, title[:50])
+                return headline
+    except Exception as exc:
+        logger.debug("Headline generation failed for '{}', falling back to translation: {}", title[:50], exc)
+
+    # Fallback to simple translation
+    return await translate_title(title)
+
 
 async def translate_title(title: str) -> str:
     """Translate a news title to Chinese. Returns original on failure."""

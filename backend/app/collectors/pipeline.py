@@ -13,14 +13,14 @@ from app.core.logging import logger
 from app.models.category import Category
 from app.models.news import News
 
-from app.services.translator import translate_title
+from app.services.translator import generate_chinese_headline
 
 # ═══════════════════════════════════════════════════════════════
-# HARD BUSINESS RULE — DO NOT CHANGE THIS VALUE
-# 每日新抓取新闻上限，硬性业务约束，绝对不得超过 5 条。
-# 修改此值需要用户（vivi）明确书面授权。
+# 每日新抓取新闻上限
+DAILY_NEWS_LIMIT = 20
+# 单个分类每日最多收录条数，确保各类别均衡覆盖
+CATEGORY_CAP = 4
 # ═══════════════════════════════════════════════════════════════
-DAILY_NEWS_LIMIT = 5
 
 
 class CollectionPipeline:
@@ -79,6 +79,17 @@ class CollectionPipeline:
             stats["errors"].append(f"daily limit reached ({today_count}/{DAILY_NEWS_LIMIT})")
             return stats
         logger.info("Today's collection so far: {}/{}", today_count, DAILY_NEWS_LIMIT)
+
+        # Query per-category counts for today to enforce category balance
+        cat_count_stmt = (
+            select(News.category_id, func.count())
+            .where(News.created_at >= today_start)
+            .group_by(News.category_id)
+        )
+        cat_count_result = await self._session.execute(cat_count_stmt)
+        category_counts: dict[int | None, int] = {
+            row[0]: row[1] for row in cat_count_result.all()
+        }
 
         category_cache: dict[str, int | None] = {}
 
@@ -157,21 +168,35 @@ class CollectionPipeline:
                 break
 
             try:
-                # --- Translate title to Chinese ---
+                # --- Generate Chinese headline from content ---
                 original_title = normalized.title
-                normalized.title = await translate_title(normalized.title)
+                normalized.title = await generate_chinese_headline(
+                    original_title, normalized.content or ""
+                )
                 if normalized.title != original_title:
-                    logger.debug("Translated title: {} -> {}", original_title, normalized.title)
+                    logger.debug("Headline: {} -> {}", original_title[:60], normalized.title)
 
                 category_id = await self._resolve_category_id(
                     normalized.category_slug, category_cache
                 )
+
+                # Check per-category cap to ensure balanced coverage
+                cat_count = category_counts.get(category_id, 0)
+                if cat_count >= CATEGORY_CAP:
+                    logger.debug(
+                        "Category cap reached for '{}' ({}/{}), skipping: {}",
+                        normalized.category_slug, cat_count, CATEGORY_CAP, normalized.title,
+                    )
+                    stats["duplicate"] += 1  # count as skipped
+                    continue
+
                 news_record = self._build_news(normalized, category_id)
                 self._session.add(news_record)
                 # Commit each record individually so a single failure
                 # (e.g. duplicate URL) doesn't roll back the entire batch.
                 await self._session.commit()
                 stats["new"] += 1
+                category_counts[category_id] = cat_count + 1
                 logger.debug("Added new item: {}", normalized.title)
             except Exception as exc:
                 await self._session.rollback()

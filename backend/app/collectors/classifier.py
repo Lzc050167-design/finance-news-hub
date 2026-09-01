@@ -5,64 +5,107 @@ from app.core.logging import logger
 
 class NewsClassifier:
     """Keyword-based news classifier that assigns a category slug to a
-    news item based on its title and summary."""
+    news item based on its title and summary.
+
+    Categories follow the monthly AI industry report structure:
+    00 monthly-highlights  (editorial curation, not auto-classified)
+    01 llm-products
+    02 compute-infra
+    03 ai-agent
+    04 embodied-ai
+    05 policy-regulation
+    06 funding-ma
+    07 open-source
+    other                  (fallback)
+    """
 
     _RULES: list[tuple[str, list[str]]] = [
+        # 01 — 大模型与产品发布
         (
-            "ai",
+            "llm-products",
             [
-                "AI", "大模型", "芯片", "算力", "机器人", "GPT", "LLM",
-                "深度学习", "machine learning", "artificial intelligence",
+                "大模型", "GPT", "LLM", "语言模型", "foundation model",
+                "Claude", "Gemini", "Llama", "ChatGPT", "模型发布",
+                "model release", "product launch", "产品发布",
+                "OpenAI", "Anthropic", "Google DeepMind", "Meta AI",
+                "DeepSeek", "通义", "文心", "Kimi", "月之暗面",
+                "模型能力", "benchmark", "评测", "定价", "pricing",
+                "API调用", "token", "上下文窗口", "context window",
             ],
         ),
+        # 02 — 算力芯片与基础设施
         (
-            "stocks",
+            "compute-infra",
             [
-                "A股", "港股", "美股", "上市公司", "股价", "IPO",
-                "涨停", "跌停", "stock", "shares",
+                "芯片", "算力", "GPU", "NPU", "TPU", "数据中心",
+                "data center", "cloud computing", "云计算", "服务器",
+                "NVIDIA", "AMD", "Intel", "semiconductor", "半导体",
+                "H100", "H200", "B200", "Blackwell", "算力集群",
+                "自研芯片", "国产替代", "智算", "超算",
+                "算力租赁", "算力资本", "IDC", "液冷",
             ],
         ),
+        # 03 — AI Agent与行业应用
         (
-            "funds",
-            ["基金", "ETF", "公募", "私募", "fund"],
-        ),
-        (
-            "bonds",
-            ["国债", "企业债", "利率", "债券", "bond", "treasury", "yield"],
-        ),
-        (
-            "forex",
-            ["汇率", "外汇", "美元", "人民币", "forex", "currency", "exchange rate"],
-        ),
-        (
-            "new-energy",
-            ["电动车", "电池", "光伏", "储能", "新能源", "EV", "battery", "solar"],
-        ),
-        (
-            "real-estate",
-            ["楼市", "地产", "房贷", "住房", "房价", "real estate", "property", "housing"],
-        ),
-        (
-            "macro-economy",
+            "ai-agent",
             [
-                "GDP", "CPI", "利率", "央行", "通胀", "货币政策",
-                "interest rate", "inflation", "Fed", "Federal Reserve",
-            ],
-        ),
-        (
-            "corporate",
-            ["财报", "并购", "CEO", "管理层", "earnings", "acquisition", "revenue"],
-        ),
-        (
-            "technology",
-            [
+                "Agent", "智能体", "AI应用", "行业应用", "企业AI",
+                "AI assistant", "copilot", "automation", "自动化",
+                "RAG", "function calling", "tool use", "MCP",
+                "AI solution", "AI落地", "AI赋能",
+                "AI搜索", "AI写作", "AI编程", "AI医疗", "AI教育",
+                "AI金融", "AI法律", "AIGC", "AI生成",
+                "Sora", "Midjourney", "Stable Diffusion",
                 "科技", "互联网", "软件", "硬件",
-                "tech", "software", "hardware", "Apple", "Google",
+                "tech", "software", "hardware",
             ],
         ),
+        # 04 — 具身智能与机器人
         (
-            "global-finance",
-            ["IMF", "World Bank", "BIS", "ECB", "国际", "global", "international"],
+            "embodied-ai",
+            [
+                "机器人", "人形机器人", "具身智能", "embodied",
+                "自动驾驶", "autonomous driving", "无人机", "drone",
+                "robotics", "humanoid", "Figure", "Tesla Bot", "Optimus",
+                "宇树", "Unitree", "智元", "Agibot",
+            ],
+        ),
+        # 05 — 政策监管与标准
+        (
+            "policy-regulation",
+            [
+                "政策", "监管", "法规", "伦理", "数据安全",
+                "regulation", "policy", "compliance", "GDPR", "AI Act",
+                "立法", "治理", "governance", "safety", "alignment",
+                "安全红线", "备案", "审查",
+                "SEC", "Federal Reserve", "央行", "Fed",
+                "GDP", "CPI", "利率", "通胀", "货币政策",
+                "interest rate", "inflation", "tariff", "关税",
+                "贸易", "trade", "geopolitical", "地缘",
+            ],
+        ),
+        # 06 — 融资并购与商业动态
+        (
+            "funding-ma",
+            [
+                "融资", "并购", "投资", "IPO", "估值", "收购",
+                "funding", "acquisition", "merger", "valuation",
+                "Series A", "Series B", "venture capital", "风投",
+                "startup", "创业", "商业合作", "partnership",
+                "财报", "earnings", "revenue", "quarterly", "季度报告",
+                "CEO", "管理层", "executive", "高管",
+                "裁员", "layoff", "战略", "strategic",
+            ],
+        ),
+        # 07 — 开源与开发者生态
+        (
+            "open-source",
+            [
+                "开源", "GitHub", "开发者", "open source", "Hugging Face",
+                "community", "社区", "framework", "框架", "SDK",
+                "API", "developer", "模型开源", "weight release",
+                "Mistral", "Qwen", "Yi", "百川",
+            ],
         ),
     ]
 
