@@ -1,6 +1,6 @@
 """Collection service — bridges the Pipeline with CrawlTask tracking."""
 
-from datetime import datetime, date, timezone
+from datetime import datetime, timezone
 import asyncio
 
 from sqlalchemy import select, func
@@ -13,6 +13,7 @@ from app.core.logging import logger
 from app.models.crawl_task import CrawlTask
 from app.models.news import News
 from app.models.source import Source
+from app.services.collection_quota import beijing_day_utc_bounds
 
 
 # Shared lock to serialize all collection operations (scheduler + manual API)
@@ -50,9 +51,10 @@ class CollectionService:
                     return {"error": "Source is disabled"}
 
                 # ── HARD LIMIT CHECK (third layer of defense) ──
-                today_start = datetime.combine(date.today(), datetime.min.time())
+                day_start, day_end = beijing_day_utc_bounds()
                 count_stmt = select(func.count()).select_from(News).where(
-                    News.created_at >= today_start
+                    News.created_at >= day_start,
+                    News.created_at < day_end,
                 )
                 count_result = await session.execute(count_stmt)
                 today_count = count_result.scalar() or 0
@@ -115,6 +117,19 @@ class CollectionService:
                     )
                     return stats
 
+                except asyncio.CancelledError:
+                    # asyncio.wait_for() cancels a stuck collection. Persist
+                    # the terminal state before propagating cancellation so
+                    # crawl_tasks cannot remain "running" forever.
+                    crawl_task.status = "failed"
+                    crawl_task.finished_at = datetime.now(timezone.utc)
+                    crawl_task.error_message = "Collection cancelled or timed out"
+                    await session.commit()
+                    logger.error(
+                        "Collection cancelled for source '{}'",
+                        source.name,
+                    )
+                    raise
                 except Exception as exc:
                     crawl_task.status = "failed"
                     crawl_task.finished_at = datetime.now(timezone.utc)
@@ -134,3 +149,4 @@ class CollectionService:
         stmt = select(Source).where(Source.enabled == True)
         result = await session.execute(stmt)
         return list(result.scalars().all())
+

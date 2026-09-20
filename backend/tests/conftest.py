@@ -14,7 +14,8 @@ from app.core.database import Base, get_db
 from app.main import app
 
 # Use a temp file-based SQLite for tests (avoids in-memory connection sharing issues)
-_test_db_file = os.path.join(tempfile.gettempdir(), "fnh_test.db")
+_test_db_directory = tempfile.TemporaryDirectory(prefix="fnh-tests-")
+_test_db_file = os.path.join(_test_db_directory.name, "fnh_test.db")
 TEST_DB_URL = f"sqlite+aiosqlite:///{_test_db_file}"
 
 engine = create_async_engine(TEST_DB_URL, echo=False)
@@ -40,11 +41,25 @@ def event_loop():
 
 
 @pytest_asyncio.fixture(autouse=True)
-async def setup_db():
+async def setup_db(monkeypatch):
     """Create fresh tables before each test, drop after."""
+    from app.core import cache, rate_limit
+    from unittest.mock import AsyncMock
+
+    # Never connect tests to a developer's Redis. Keep limits enabled, but
+    # give each test independent counters just like its independent database.
+    monkeypatch.setattr(cache, "get_redis", AsyncMock(return_value=None))
+    monkeypatch.setattr(rate_limit, "get_redis", AsyncMock(return_value=None))
+    for limiter in (rate_limit.signup_limiter, rate_limit.agent_limiter, rate_limit.translate_limiter):
+        limiter._mem_buckets.clear()
+        limiter._mem_lock = asyncio.Lock()
+    rate_limit.login_limiter._mem_failures.clear()
+    rate_limit.login_limiter._mem_locked.clear()
+    rate_limit.login_limiter._mem_lock = asyncio.Lock()
     await _create_tables()
     yield
     await _drop_tables()
+    await engine.dispose()  # Release SQLite handles before TemporaryDirectory cleanup on Windows.
 
 
 async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -114,3 +129,4 @@ async def create_admin(client: AsyncClient) -> str:
         await session.refresh(admin)
         token = create_access_token({"sub": admin.id, "role": "admin"})
         return token
+

@@ -1,596 +1,153 @@
 <template>
-  <div class="agent-chat-view">
-    <!-- Mobile sidebar toggle -->
-    <button class="sidebar-toggle" @click="sidebarOpen = !sidebarOpen" aria-label="切换对话列表">
-      <el-icon :size="18"><ChatLineSquare /></el-icon>
-    </button>
-
-    <!-- Overlay backdrop on mobile -->
-    <div v-if="sidebarOpen" class="sidebar-overlay" @click="sidebarOpen = false"></div>
-
-    <div class="chat-sidebar" :class="{ open: sidebarOpen }">
-      <div class="sidebar-header">
-        <el-button type="primary" class="new-session-btn" @click="handleNewSession">
-          <el-icon><Plus /></el-icon>
-          新建对话
-        </el-button>
-        <button class="sidebar-close" @click="sidebarOpen = false" aria-label="关闭">
-          <el-icon><Close /></el-icon>
-        </button>
+  <div class="research-room">
+    <aside class="research-sidebar" aria-label="AI 对话列表">
+      <div class="research-brand"><span>✳</span><div>FNH INTELLIGENCE<small>让每个问题，都有来处</small></div></div>
+      <button class="research-new" :disabled="creating" @click="newConversation">{{ creating ? '正在创建…' : '＋ 新建对话' }}</button>
+      <div class="research-session-list">
+        <p v-if="listing" class="desk-note" role="status">正在加载对话…</p>
+        <div v-for="session in sessions" :key="session.id" class="research-session" :class="{ active: currentId === session.id }">
+          <button class="session-select" :aria-pressed="currentId === session.id" @click="select(session.id)"><span>{{ session.title || '新对话' }}</span><small>{{ states[session.id]?.pending ? '正在生成…' : '继续探索 →' }}</small></button>
+          <button class="session-delete" :aria-label="'删除对话：' + (session.title || '新对话')" :disabled="states[session.id]?.pending || deleting.has(session.id)" @click="deleteConversation(session.id)">×</button>
+        </div>
       </div>
-      <div class="session-list">
-        <div
-          v-for="session in sessions"
-          :key="session.id"
-          :class="['session-item', { active: currentSessionId === session.id }]"
-          @click="selectSession(session.id)"
-        >
-          <span class="session-title">{{ session.title || '新对话' }}</span>
-          <el-button
-            type="danger"
-            size="small"
-            text
-            @click.stop="handleDeleteSession(session.id)"
-          >
-            <el-icon><Delete /></el-icon>
-          </el-button>
+      <div v-if="listError" class="desk-error" role="alert">{{ listError }}<button @click="loadSessions">重试列表</button></div>
+      <p class="desk-note">对话按账号保存。AI 可能出错，请点击引用核实来源。</p>
+      <router-link to="/#news" class="back-to-reading">← 返回阅读工作台</router-link>
+    </aside>
+    <section class="research-main">
+      <header class="research-header"><div><p class="eyebrow">YOUR RESEARCH PARTNER</p><h1>{{ currentId ? sessions.find(s => s.id === currentId)?.title || '新的探索' : '从一个好问题开始' }}</h1></div><span class="research-badge">✳ AI 助手</span></header>
+      <template v-if="current && currentId">
+        <div ref="messageListRef" class="research-messages" aria-label="对话记录" :aria-busy="current.loading">
+          <p v-if="current.loading" class="desk-note" role="status">正在加载记录…</p>
+          <section v-if="!current.messages.length && !current.loading" class="research-empty">
+            <span class="research-symbol">✳</span><h2>把信息，变成有根据的理解</h2><p>提出问题，检索相关新闻，再沿着引用回到原始来源。</p>
+            <div class="research-prompts"><button v-for="question in questions" :key="question" @click="current.draft = question">{{ question }} <span>↗</span></button></div>
+          </section>
+          <article v-for="message in current.messages" :key="message.id" class="research-message" :class="message.role">
+            <div class="research-author">{{ message.role === 'user' ? '你' : '✳ FNH' }}<time>{{ beijingDate(message.created_at) }}</time></div>
+            <CitedAnswer v-if="message.role === 'assistant'" :content="message.content" :citations="message.citations" :message-id="currentId + '-' + message.id" />
+            <p v-else class="user-message-text">{{ message.content }}</p>
+            <div v-if="message.role === 'assistant' && message.tool_calls?.length" class="desk-note">检索步骤：{{ toolLabels(message.tool_calls) }}</div>
+          </article>
+          <p v-if="current.pending" class="research-progress" role="status">✳ 正在检索与整理证据… 你可以切换对话，回复会保留在这里。</p>
+          <div v-if="current.error" class="desk-error" role="alert">{{ current.error }}<button :disabled="current.pending || current.loading" @click="loadHistory(currentId)">刷新记录</button></div>
         </div>
-        <el-empty v-if="sessions.length === 0" description="暂无对话" :image-size="60" />
-      </div>
-    </div>
-
-    <div class="chat-main">
-      <template v-if="currentSessionId">
-        <div v-loading="loadingMessages" class="message-list" ref="messageListRef">
-          <div
-            v-for="msg in messages"
-            :key="msg.id"
-            :class="['message-item', msg.role]"
-          >
-            <div class="message-avatar">
-              <el-icon v-if="msg.role === 'user'" :size="20"><User /></el-icon>
-              <el-icon v-else :size="20"><Monitor /></el-icon>
-            </div>
-            <div class="message-body">
-              <div class="message-content">{{ msg.content }}</div>
-              <div v-if="msg.role === 'assistant' && msg.tool_calls && msg.tool_calls.length > 0" class="tool-calls">
-                <el-icon :size="12"><Search /></el-icon>
-                <span>已使用工具: {{ msg.tool_calls.map((tc: any) => tc.name).join(', ') }}</span>
-              </div>
-              <div v-if="msg.citations && msg.citations.length > 0" class="citations">
-                <div class="citations-label">引用来源:</div>
-                <div v-for="citation in msg.citations" :key="citation.index" class="citation-item">
-                  <el-link type="primary" :href="citation.url" target="_blank">
-                    [{{ citation.index }}] {{ citation.title }}
-                  </el-link>
-                  <span class="citation-source">{{ citation.source }}</span>
-                </div>
-              </div>
-              <div class="message-time">{{ formatTime(msg.created_at) }}</div>
-            </div>
-          </div>
-          <div v-if="isSending" class="message-item assistant">
-            <div class="message-avatar">
-              <el-icon :size="20"><Monitor /></el-icon>
-            </div>
-            <div class="message-body">
-              <div class="message-content typing-indicator">
-                <span></span><span></span><span></span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="chat-input-area">
-          <el-input
-            v-model="inputMessage"
-            type="textarea"
-            :rows="2"
-            placeholder="输入消息..."
-            :disabled="isSending"
-            @keydown.enter.exact.prevent="handleSend"
-          />
-          <el-button
-            type="primary"
-            :disabled="!inputMessage.trim() || isSending"
-            :loading="isSending"
-            @click="handleSend"
-          >
-            发送
-          </el-button>
-        </div>
+        <form class="research-composer" @submit.prevent="send">
+          <label class="sr-only" for="research-question">向 FNH 提问</label>
+          <textarea id="research-question" v-model="current.draft" rows="2" maxlength="4000" placeholder="追问背景、梳理影响，或要求提供来源…" :disabled="current.pending || current.loading || !current.loaded || current.uncertain" @keydown="handleKeydown"></textarea>
+          <div class="composer-controls"><span>{{ current.draft.length }}/4000 · Enter 发送，Shift+Enter 换行</span><button :disabled="!current.draft.trim() || current.pending || current.loading || !current.loaded || current.uncertain" type="submit">{{ current.pending ? '整理中…' : '发送 ↑' }}</button></div>
+          <p>AI 分析仅供参考，不构成投资建议。外部网页可能需要订阅。</p>
+        </form>
       </template>
-      <el-empty v-else description="请选择或创建一个对话" />
-    </div>
+      <section v-else class="research-welcome">
+        <span class="research-symbol">✳</span><p class="eyebrow">GO BEYOND THE HEADLINE</p><h2>新闻之外<br><span>再多想一步</span></h2>
+        <p>梳理事实，理解背景，核对来源。<br>把下一次洞察，建立在可追溯的信息之上。</p>
+        <button class="fnh-button primary" :disabled="creating" @click="newConversation">开始新对话 ↗</button>
+        <div class="research-prompts"><button v-for="question in questions" :key="question" :disabled="creating" @click="create(question)">{{ question }} <span>↗</span></button></div>
+      </section>
+    </section>
   </div>
 </template>
-
 <script setup lang="ts">
-import { ref, onMounted, nextTick } from 'vue'
-import { Plus, Delete, User, Monitor, Search, ChatLineSquare, Close } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { getSessions, createSession, getMessages, chat, deleteSession } from '@/api/agent'
-import type { AgentSession, AgentMessage } from '@/types'
-
-const sessions = ref<AgentSession[]>([])
-const currentSessionId = ref<number | null>(null)
-const messages = ref<AgentMessage[]>([])
-const inputMessage = ref('')
-const isSending = ref(false)
-const loadingMessages = ref(false)
+import { ref, onMounted, nextTick, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessageBox } from 'element-plus'
+import { useAgentDesk } from '@/composables/useAgentDesk'
+import CitedAnswer from '@/components/CitedAnswer.vue'
+import { beijingDate } from '@/utils/reading'
+const { sessions, currentId, current, states, creating, listing, listError, deleting, loadSessions, loadHistory, select, create, send, remove } = useAgentDesk()
+const route = useRoute(), router = useRouter()
 const messageListRef = ref<HTMLElement>()
-const sidebarOpen = ref(false)
-
-async function fetchSessions() {
-  try {
-    const response = await getSessions()
-    sessions.value = response.data
-  } catch (error) {
-    console.error('Failed to fetch sessions:', error)
-  }
+const questions = ['最近 AI 行业有哪些值得关注的新闻？请附来源。', '梳理近期宏观经济新闻，区分事实和分析。', '有哪些官方信息源值得持续关注？']
+const names: Record<string, string> = { search_local_news: '新闻库搜索', get_latest_news: '最新资讯', get_news_sources: '信息源查询', web_search: '网络检索' }
+function toolLabels(calls: Array<{ name: string }>) { return [...new Set(calls.map(call => names[call.name] || '资料检索'))].join(' · ') }
+function newConversation() { create() }
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); send() }
 }
-
-async function handleNewSession() {
-  try {
-    const response = await createSession()
-    sessions.value.unshift(response.data)
-    currentSessionId.value = response.data.id
-    messages.value = []
-    sidebarOpen.value = false
-  } catch (error) {
-    ElMessage.error('创建对话失败')
-    console.error('Failed to create session:', error)
-  }
+async function deleteConversation(id: number) {
+  try { await ElMessageBox.confirm('删除后无法恢复，确定删除这段对话吗？', '删除对话', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }); await remove(id) }
+  catch { /* Cancel/close preserves the conversation. */ }
 }
-
-async function selectSession(sessionId: number) {
-  currentSessionId.value = sessionId
-  sidebarOpen.value = false
-  loadingMessages.value = true
-  try {
-    const response = await getMessages(sessionId)
-    messages.value = response.data
-    await nextTick()
-    scrollToBottom()
-  } catch (error) {
-    console.error('Failed to fetch messages:', error)
-  } finally {
-    loadingMessages.value = false
-  }
-}
-
-async function handleSend() {
-  if (!inputMessage.value.trim() || !currentSessionId.value) return
-
-  const userMessage = inputMessage.value.trim()
-  inputMessage.value = ''
-  isSending.value = true
-
-  const tempUserMsg: AgentMessage = {
-    id: Date.now(),
-    session_id: currentSessionId.value,
-    role: 'user',
-    content: userMessage,
-    citations: [],
-    used_tools: [],
-    created_at: new Date().toISOString()
-  }
-  messages.value.push(tempUserMsg)
+watch(() => [currentId.value, current.value?.messages.length, current.value?.pending], async () => {
   await nextTick()
-  scrollToBottom()
-
-  try {
-    const response = await chat(currentSessionId.value, { message: userMessage })
-    const data = response.data
-    const assistantMsg: AgentMessage = {
-      id: data.message_id,
-      role: 'assistant',
-      content: data.content,
-      citations: data.citations || [],
-      tool_calls: data.tool_calls || [],
-      token_usage: data.token_usage,
-      created_at: new Date().toISOString()
-    }
-    messages.value.push(assistantMsg)
-    await nextTick()
-    scrollToBottom()
-  } catch (error) {
-    ElMessage.error('发送消息失败')
-    console.error('Failed to send message:', error)
-  } finally {
-    isSending.value = false
+  if (messageListRef.value) messageListRef.value.scrollTop = messageListRef.value.scrollHeight
+})
+onMounted(async () => {
+  await loadSessions()
+  const question = typeof route.query.question === 'string' ? route.query.question.slice(0, 4000) : ''
+  if (question) {
+    await create(question)
+    // Draft only: never trigger a paid LLM request without a deliberate send.
+    if (currentId.value) await router.replace({ path: '/agent' })
   }
-}
-
-async function handleDeleteSession(sessionId: number) {
-  try {
-    await ElMessageBox.confirm('确定要删除这个对话吗？', '确认删除', { type: 'warning' })
-    await deleteSession(sessionId)
-    sessions.value = sessions.value.filter(s => s.id !== sessionId)
-    if (currentSessionId.value === sessionId) {
-      currentSessionId.value = null
-      messages.value = []
-    }
-    ElMessage.success('对话已删除')
-  } catch (error) {
-    if (error !== 'cancel') {
-      ElMessage.error('删除对话失败')
-      console.error('Failed to delete session:', error)
-    }
-  }
-}
-
-function scrollToBottom() {
-  if (messageListRef.value) {
-    messageListRef.value.scrollTop = messageListRef.value.scrollHeight
-  }
-}
-
-function formatTime(dateStr: string): string {
-  const date = new Date(dateStr)
-  return date.toLocaleTimeString('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit'
-  })
-}
-
-onMounted(() => {
-  fetchSessions()
 })
 </script>
-
 <style scoped>
-.agent-chat-view {
-  display: flex;
-  height: calc(100vh - 160px);
-  gap: 0;
-  border: 1px solid rgba(148,163,184,0.08);
-  border-radius: 4px;
-  overflow: hidden;
-  position: relative;
-}
-
-/* Sidebar toggle — hidden on desktop */
-.sidebar-toggle {
-  display: none;
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 20;
-  background: #0e1223;
-  border: 1px solid rgba(148,163,184,0.08);
-  border-radius: 8px;
-  padding: 8px;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0,0,0,.3);
-  color: #22c55e;
-}
-
-/* Overlay backdrop — hidden on desktop */
-.sidebar-overlay {
-  display: none;
-  position: absolute;
-  inset: 0;
-  background: rgba(0,0,0,.5);
-  z-index: 29;
-}
-
-.chat-sidebar {
-  width: 260px;
-  border-right: 1px solid rgba(148,163,184,0.08);
-  display: flex;
-  flex-direction: column;
-  background: #0a0e1a;
-}
-
-.sidebar-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 12px 0;
-}
-
-.sidebar-close {
-  display: none;
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 4px;
-  color: #475569;
-  margin-left: auto;
-}
-
-.new-session-btn {
-  flex: 1;
-}
-
-.session-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 0 8px;
-}
-
-.session-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px;
-  border-radius: 4px;
-  cursor: pointer;
-  margin-bottom: 4px;
-  transition: background .25s cubic-bezier(.16,1,.3,1);
-  color: #94a3b8;
-}
-
-.session-item:hover {
-  background: #151b30;
-}
-
-.session-item.active {
-  background: rgba(34,197,94,0.1);
-  color: #22c55e;
-}
-
-.session-title {
-  font-size: 14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-}
-
-.chat-main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  background: #0e1223;
-}
-
-.message-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px;
-}
-
-.message-item {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.message-item.user {
-  flex-direction: row-reverse;
-}
-
-.message-avatar {
-  flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: rgba(34,197,94,0.15);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #22c55e;
-}
-
-.message-item.user .message-avatar {
-  background: rgba(34,197,94,0.15);
-  color: #22c55e;
-}
-
-.message-body {
-  max-width: 70%;
-}
-
-.message-content {
-  padding: 12px 16px;
-  border-radius: 8px;
-  font-size: 14px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.message-item.user .message-content {
-  background: rgba(34,197,94,0.1);
-  color: #f1f5f9;
-}
-
-.message-item.assistant .message-content {
-  background: rgba(15,23,42,0.6);
-  color: #f1f5f9;
-}
-
-.tool-calls {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-  padding: 4px 8px;
-  font-size: 12px;
-  color: #475569;
-  background: rgba(34,197,94,0.08);
-  border-radius: 4px;
-  width: fit-content;
-}
-
-.citations {
-  margin-top: 8px;
-  padding: 8px 12px;
-  background: rgba(15,23,42,0.45);
-  border-radius: 4px;
-  border: 1px solid rgba(148,163,184,0.08);
-}
-
-.citations-label {
-  font-size: 12px;
-  color: #475569;
-  margin-bottom: 4px;
-}
-
-.citation-item {
-  font-size: 13px;
-  margin-bottom: 4px;
-  color: #94a3b8;
-}
-
-.citation-source {
-  color: #475569;
-  font-size: 12px;
-  margin-left: 8px;
-}
-
-.message-time {
-  font-size: 11px;
-  color: #334155;
-  margin-top: 4px;
-}
-
-.typing-indicator {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  padding: 16px;
-}
-
-.typing-indicator span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #22c55e;
-  animation: typing 1.4s infinite ease-in-out;
-}
-
-.typing-indicator span:nth-child(2) {
-  animation-delay: 0.2s;
-}
-
-.typing-indicator span:nth-child(3) {
-  animation-delay: 0.4s;
-}
-
-@keyframes typing {
-  0%, 60%, 100% { transform: translateY(0); }
-  30% { transform: translateY(-4px); }
-}
-
-.chat-input-area {
-  display: flex;
-  gap: 8px;
-  padding: 12px 16px;
-  border-top: 1px solid rgba(148,163,184,0.08);
-  background: #0e1223;
-  align-items: flex-end;
-}
-
-.chat-input-area .el-textarea {
-  flex: 1;
-}
-
-/* ---- Mobile responsive ---- */
-@media (max-width: 768px) {
-  .agent-chat-view {
-    height: calc(100vh - 120px);
-    border-radius: 0;
-    border-left: none;
-    border-right: none;
-  }
-
-  .sidebar-toggle {
-    display: block;
-  }
-
-  .sidebar-overlay {
-    display: block;
-  }
-
-  .chat-sidebar {
-    position: absolute;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    z-index: 30;
-    transform: translateX(-100%);
-    transition: transform 0.3s ease;
-    box-shadow: none;
-    width: 260px;
-    background: #0a0e1a;
-  }
-
-  .chat-sidebar.open {
-    transform: translateX(0);
-    box-shadow: 4px 0 20px rgba(0,0,0,.4);
-  }
-
-  .sidebar-close {
-    display: block;
-  }
-
-  .message-body {
-    max-width: 85%;
-  }
-
-  .message-list {
-    padding: 12px 10px;
-  }
-
-  .chat-input-area {
-    padding: 10px 10px;
-    gap: 6px;
-  }
-
-  .message-content {
-    padding: 10px 12px;
-    font-size: 14px;
-  }
-
-  .message-avatar {
-    width: 30px;
-    height: 30px;
-  }
-
-  .message-item {
-    gap: 8px;
-    margin-bottom: 16px;
-  }
-
-  .citations {
-    padding: 6px 8px;
-  }
-
-  .citation-item {
-    font-size: 12px;
-  }
-}
-
-/* Small mobile */
-@media (max-width: 480px) {
-  .agent-chat-view {
-    height: calc(100vh - 108px);
-  }
-
-  .chat-sidebar {
-    width: 240px;
-  }
-
-  .message-content {
-    padding: 8px 10px;
-    font-size: 13px;
-    line-height: 1.5;
-  }
-
-  .message-body {
-    max-width: 88%;
-  }
-
-  .chat-input-area {
-    padding: 8px 8px;
-  }
-
-  .chat-input-area .el-button {
-    padding: 8px 12px;
-  }
+.research-room { display:grid; grid-template-columns:245px minmax(0,1fr); max-width:1360px; margin:30px auto; border:1px solid #30353c; border-radius:8px; overflow:hidden; min-height:670px; height:calc(100vh - 150px); background:#0f1216; }
+.research-sidebar { min-width:0; display:flex; flex-direction:column; background:#14181d; padding:26px 18px 20px; border-right:1px solid #30353c; }
+.research-brand { display:flex; align-items:center; gap:12px; font-size:9px; letter-spacing:1px; color:#c0c5cc; margin-bottom:28px; }
+.research-brand>span { font-size:31px; color:#deb397; }
+.research-brand small { display:block; font-size:9px; color:#8d97a3; margin-top:7px; letter-spacing:.5px; }
+.research-new { padding:12px; border-radius:5px; border:1px solid #785640; color:#ebc6b0; background:#2a221c; font-size:12px!important; }
+.research-session-list { flex:1; overflow-y:auto; margin:20px -5px 12px; scrollbar-width:thin; }
+.research-session { display:flex; align-items:center; border:1px solid transparent; border-radius:5px; margin-bottom:7px; min-width:0; }
+.research-session.active { border-color:#3e4249; background:#20252b; }
+.session-select { flex:1; min-width:0; border:0; color:#b6bdc7; text-align:left; background:none; padding:12px 10px; font-size:12px!important; }
+.session-select span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.session-select small { display:block; margin-top:8px; font-size:9px; color:#86929f; }
+.session-delete { padding:12px 10px; border:0; color:#aaa; background:none; }
+.back-to-reading { color:#baa08d; font-size:11px; margin-top:12px; }
+.desk-note { color:#939da9; font-size:10px; line-height:1.9; }
+.desk-error { padding:14px; background:#2b201c; border:1px solid #6b4736; border-radius:5px; color:#e4b79c; font-size:12px; line-height:1.9; margin:15px 0; }
+.desk-error button { background:none; border:0; color:#eee; text-decoration:underline; margin-left:8px; font-size:11px!important; }
+.research-main { min-width:0; min-height:0; display:flex; flex-direction:column; }
+.research-header { padding:23px 34px; border-bottom:1px solid #2b3036; display:flex; gap:20px; align-items:center; justify-content:space-between; flex-shrink:0; }
+.research-header>div { min-width:0; }
+.research-header h1 { margin:7px 0 0; font-size:17px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.research-badge { color:#c5a48e; border:1px solid #584433; border-radius:4px; padding:5px 8px; font-size:10px; flex-shrink:0; }
+.research-messages { flex:1; min-height:0; overflow-y:auto; padding:12px 40px 20px; scrollbar-width:thin; }
+.research-message { padding:24px 0; border-bottom:1px solid #282d33; }
+.research-author { display:flex; gap:20px; align-items:center; color:#cdb6a6; font-size:12px; margin-bottom:14px; font-weight:550; }
+.research-author time { margin-left:auto; font-size:9px; font-weight:400; color:#919aa6; }
+.user-message-text { color:#d9dde2; background:#1d232b; border:1px solid #343c47; border-radius:7px; padding:16px 19px; font-size:14px; line-height:1.8; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.research-progress { color:#d6b39b; font-size:12px; padding:20px 0; line-height:1.8; }
+.research-composer { margin:10px 32px 16px; border:1px solid #46413c; border-radius:8px; background:#191c20; padding:14px; flex-shrink:0; }
+.research-composer textarea { width:100%; resize:vertical; max-height:140px; min-height:54px; background:none; border:0; outline:none; color:#e3e6ea; font:inherit; font-size:13px; line-height:1.8; }
+.research-composer:focus-within { border-color:#b98967; }
+.research-composer textarea::placeholder { color:#8e98a5; }
+.composer-controls { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:9px; }
+.composer-controls span { color:#929ba6; font-size:9px; }
+.composer-controls button { background:#dfc6b3; color:#241d19; font-size:12px!important; border:0; border-radius:5px; padding:9px 17px; white-space:nowrap; }
+.research-composer>p { margin:10px 0 0; color:#939ca7; font-size:9px; line-height:1.7; }
+.research-welcome { margin:auto; padding:35px; width:100%; max-width:620px; overflow-y:auto; }
+.research-symbol { display:block; font-size:52px; color:#d6ad90; margin-bottom:18px; }
+.research-welcome h2 { font-size:44px; line-height:1.4; font-weight:500; letter-spacing:-1px; margin:18px 0; }
+.research-welcome h2 span { color:#9ca3ad; }
+.research-welcome>p:not(.eyebrow),.research-empty>p { color:#99a3b0; font-size:13px; line-height:1.9; }
+.research-welcome .fnh-button { margin-top:18px; }
+.research-prompts { display:grid; gap:9px; margin-top:25px; }
+.research-prompts button { display:flex; justify-content:space-between; gap:15px; text-align:left; border:1px solid #343a43; border-radius:6px; background:#171d24; color:#b6c0cd; font-size:11px!important; padding:13px; line-height:1.7; }
+.research-empty { padding:30px 0; max-width:600px; margin:auto; }
+.research-empty h2 { font-size:23px; font-weight:500; }
+@media (max-width:1400px) { .research-room { margin:24px 28px; } }
+@media (max-width:800px) {
+  .research-room { display:flex; flex-direction:column; height:auto; min-height:calc(100vh - 120px); margin:16px; }
+  .research-sidebar { padding:14px; border-right:0; border-bottom:1px solid #30353c; }
+  .research-brand,.research-sidebar>.desk-note { display:none; }
+  .research-new { align-self:flex-start; }
+  .research-session-list { display:flex; gap:7px; overflow-x:auto; margin:12px 0 0; }
+  .research-session { flex-shrink:0; max-width:190px; min-width:130px; margin:0; }
+  .session-select small { display:none; }
+  .research-header { padding:20px; }
+  .research-header .eyebrow { font-size:8px; }
+  .research-header h1 { font-size:15px; }
+  .research-messages { max-height:60vh; min-height:200px; padding:5px 20px 20px; }
+  .research-composer { margin:10px 14px 14px; padding:12px; }
+  .research-welcome { padding:28px 22px; }
+  .research-welcome h2 { font-size:35px; }
+  .research-empty h2 { font-size:20px; }
+  .composer-controls span { max-width:170px; line-height:1.7; }
 }
 </style>
+

@@ -1,478 +1,325 @@
 <template>
-  <div>
-    <!-- New news banner -->
-    <Transition name="banner-slide">
-      <div v-if="newNewsBanner" class="fixed top-0 left-0 right-0 z-[2000] flex items-center justify-center gap-3 px-5 py-2.5 bg-gradient-to-r from-primary-500/95 to-amber-500/95 text-white text-sm backdrop-blur-xl shadow-lg">
-        <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span>
-        <span class="font-medium">{{ newNewsSource }} 刚更新了 {{ newNewsCount }} 条新闻</span>
-        <button class="px-3.5 py-1 rounded-full border border-white/50 bg-white/15 text-white text-xs cursor-pointer hover:bg-white/30 transition-colors" @click="refreshForNew">立即查看</button>
-        <button class="bg-none border-none text-white/70 text-lg cursor-pointer hover:text-white px-1" @click="dismissBanner">&times;</button>
+  <div class="editorial-home reading-home">
+    <div v-if="newNewsCount" class="news-notice" role="status"><span>有 {{ newNewsCount }} 条新资讯</span><button @click="refreshForNew">刷新资讯 ↗</button><button aria-label="关闭更新提示" @click="newNewsCount = 0">×</button></div>
+    <section class="editorial-hero reading-hero">
+      <WhiteParticleField />
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="signal-dot"></span> THE FNH JOURNAL / 财经 · 科技 · 世界</p>
+        <h1>读懂变化，<br><span>看见更大的世界</span><em>↗</em></h1>
+        <p class="hero-description">连接全球信息源，在信息与洞察之间，建立你的阅读秩序。</p>
+        <div class="hero-actions"><button class="fnh-button primary" @click="scrollToNews">进入阅读工作台 <span>↘</span></button><router-link to="/agent" class="hero-assistant">与 AI 一起解读 →</router-link></div>
       </div>
-    </Transition>
-
-    <!-- Hero Section -->
-    <section class="relative overflow-hidden py-20 sm:py-28 lg:py-32">
-      <!-- Background decoration -->
-      <div class="absolute inset-0 -z-10">
-        <div class="absolute top-1/4 left-1/4 w-96 h-96 bg-primary-500/10 rounded-full blur-3xl"></div>
-        <div class="absolute bottom-1/4 right-1/4 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl"></div>
-      </div>
-
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="max-w-3xl mx-auto text-center">
-          <!-- Badge -->
-          <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary-500/10 border border-primary-500/20 text-primary-400 text-sm font-medium mb-6 animate-fade-in-up">
-            <span class="relative flex h-2 w-2">
-              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
-              <span class="relative inline-flex rounded-full h-2 w-2 bg-primary-500"></span>
-            </span>
-            实时聚合 {{ sources.length }}+ 财经数据源
-          </div>
-
-          <!-- Heading -->
-          <h1 class="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight mb-6 animate-fade-in-up" style="animation-delay: 0.1s">
-            <span class="text-white">你的</span>
-            <span class="gradient-text">智能财经</span>
-            <br class="hidden sm:block">
-            <span class="text-white">信息枢纽</span>
-          </h1>
-
-          <!-- Subtitle -->
-          <p class="text-lg sm:text-xl text-stone-400 mb-10 animate-fade-in-up" style="animation-delay: 0.2s">
-            AI 驱动的财经新闻聚合平台，每日自动抓取多源资讯，<br class="hidden sm:block">生成中文标题与摘要，根据你的偏好智能推荐。
-          </p>
-
-          <!-- CTA Buttons -->
-          <div class="flex flex-col sm:flex-row items-center justify-center gap-4 animate-fade-in-up" style="animation-delay: 0.3s">
-            <button @click="scrollToNews" class="w-full sm:w-auto px-8 py-3.5 rounded-full bg-primary-600 hover:bg-primary-500 text-white font-medium transition-all hover:shadow-lg hover:shadow-primary-500/25">
-              开始阅读
-            </button>
-            <button @click="scrollToSources" class="w-full sm:w-auto px-8 py-3.5 rounded-full bg-stone-800 hover:bg-stone-700 text-white font-medium transition-colors border border-stone-700">
-              浏览数据源
-            </button>
-          </div>
-        </div>
-
-        <!-- Stats -->
-        <div class="mt-16 grid grid-cols-2 sm:grid-cols-4 gap-6 max-w-2xl mx-auto animate-fade-in-up" style="animation-delay: 0.4s">
-          <div class="text-center">
-            <div class="text-3xl font-bold text-white">{{ total.toLocaleString() }}+</div>
-            <div class="text-sm text-stone-500 mt-1">每日新闻</div>
-          </div>
-          <div class="text-center">
-            <div class="text-3xl font-bold text-white">{{ sources.length }}</div>
-            <div class="text-sm text-stone-500 mt-1">数据源</div>
-          </div>
-          <div class="text-center">
-            <div class="text-3xl font-bold text-white">AI</div>
-            <div class="text-sm text-stone-500 mt-1">智能推荐</div>
-          </div>
-          <div class="text-center">
-            <div class="text-3xl font-bold text-white">24/7</div>
-            <div class="text-sm text-stone-500 mt-1">自动更新</div>
-          </div>
-        </div>
+      <div class="journal-cover" aria-hidden="true">
+        <div class="cover-top"><span>FNH / PERSPECTIVES</span><span>每日视野</span></div>
+        <div class="perspective-art"><i></i><i></i><i></i><i></i><i></i><i></i><span class="art-axis"></span><span class="art-point"></span></div>
+        <div class="cover-bottom"><strong>信息有源。<br>思考无界。</strong><span>CONNECT THE DOTS.<br>EXPAND YOUR VIEW.</span></div>
       </div>
     </section>
-
-    <!-- Recommendation section for logged-in users -->
-    <section v-if="authStore.isLoggedIn && recommendedNews.length > 0" class="py-12 sm:py-16" ref="recommendedRef">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="flex items-end justify-between mb-8">
-          <div>
-            <h2 class="text-2xl sm:text-3xl font-bold text-white">为你推荐</h2>
-            <p class="text-stone-400 mt-2">根据你的兴趣精选</p>
+    <div class="edition-strip"><span>{{ editionDate }} <span class="edition-label">/ YOUR DAILY PERSPECTIVE</span></span><div class="edition-facts"><span>{{ sources.length || '—' }} 个信息源</span><span>北京时间</span><span>有来源的洞察</span></div></div>
+    <div id="news" ref="newsRef" class="reading-workspace">
+      <aside class="reading-nav" aria-label="阅读导航">
+        <p class="eyebrow">MY WORKSPACE</p>
+        <nav class="reading-sections">
+          <button :class="{ active: mode === 'all' && filters.range !== 'today' }" @click="switchMode('all')"><span>◎ 全部资讯</span><span>↗</span></button>
+          <button :class="{ active: mode === 'all' && filters.range === 'today' }" @click="showToday"><span>◷ 今日简报</span><span>北京时间</span></button>
+          <button :class="{ active: mode === 'saved' }" @click="switchMode('saved')"><span>☆ 稍后读</span><span>{{ saved.length }}</span></button>
+        </nav>
+        <p class="local-storage-note">稍后读仅保存在此浏览器，最多 100 条，不会同步到账号。</p>
+        <section id="sources" class="source-directory reading-sources">
+          <div class="sidebar-heading"><h2>信息源</h2><span>{{ sources.length }}</span></div>
+          <label class="source-search"><span>⌕</span><input v-model="sourceQuery" aria-label="查找信息源" placeholder="查找信息源"></label>
+          <div class="reading-source-list">
+            <button class="directory-source" :class="{ active: !filters.source }" :aria-pressed="!filters.source" @click="setFilter('source', '')"><span class="source-monogram">◎</span>全部信息源</button>
+            <button v-for="source in visibleSources" :key="source.id" class="directory-source" :class="{ active: filters.source === String(source.id) }" :aria-pressed="filters.source === String(source.id)" @click="setFilter('source', String(source.id))"><span class="source-monogram">{{ source.name.slice(0, 1).toUpperCase() }}</span><span>{{ source.name }}</span></button>
+            <p v-if="sourceQuery && !visibleSources.length" class="quiet-label">没有匹配的信息源</p>
           </div>
+        </section>
+      </aside>
+      <section class="reading-stream" aria-labelledby="news-heading">
+        <div class="section-heading"><div><p class="eyebrow">THE READING DESK</p><h2 id="news-heading">{{ mode === 'saved' ? '稍后读' : filters.range === 'today' ? '今日简报' : '资讯工作台' }}</h2></div><span class="quiet-label" role="status">{{ total }} 条{{ mode === 'saved' ? '已保存' : '资讯' }}</span></div>
+        <form class="news-search" role="search" @submit.prevent="search"><span aria-hidden="true">⌕</span><input v-model="searchDraft" type="search" maxlength="200" aria-label="搜索新闻" placeholder="搜索事件、公司或关键词…"><button type="submit">搜索 ↵</button></form>
+        <div class="category-tabs" aria-label="新闻分类"><button :class="{ active: !filters.category }" :aria-pressed="!filters.category" @click="setFilter('category', '')">全部分类</button><button v-for="category in categories" :key="category.id" :class="{ active: filters.category === category.slug }" :aria-pressed="filters.category === category.slug" @click="setFilter('category', category.slug)">{{ category.name }}</button></div>
+        <div class="reading-filterbar">
+          <label>时间<select :value="filters.range" aria-label="时间范围" @change="setFilter('range', ($event.target as HTMLSelectElement).value)"><option value="all">全部时间</option><option value="today">今天 · 北京时间</option><option value="7d">最近 7 天</option><option value="30d">最近 30 天</option></select></label>
+          <label>排序<select :value="filters.sort" aria-label="新闻排序" @change="setFilter('sort', ($event.target as HTMLSelectElement).value)"><option value="published_desc">最新优先</option><option value="published_asc">最早优先</option></select></label>
+          <button class="density-button" :aria-pressed="dense" @click="dense = !dense">{{ dense ? '☷ 紧凑' : '☰ 舒展' }}</button>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 stagger-children">
-          <NewsCard v-for="item in recommendedNews.slice(0, 6)" :key="'rec-' + item.id" :news="item" />
+        <div v-if="activeFilters.length" class="reading-chips" aria-label="当前筛选"><button v-for="filter in activeFilters" :key="filter.key" :aria-label="'移除筛选：' + filter.label" @click="setFilter(filter.key, filter.reset)">{{ filter.label }} ×</button><button @click="clearFilters">清除全部</button></div>
+        <div v-if="metadataError" class="news-error" role="alert">分类或来源加载失败。<button @click="loadMetadata">重试</button></div>
+        <div v-if="storageError" class="news-error" role="alert">{{ storageError }}</div>
+        <p v-if="mode === 'saved'" class="reading-hint">仅此浏览器保存 · 摘要快照；打开全文时将读取网站上的最新内容。</p>
+        <div v-if="errorMessage" class="news-error" role="alert">{{ errorMessage }}<button @click="fetchNews">重新加载 ↻</button></div>
+        <div v-if="loading" class="news-skeleton" aria-label="正在加载新闻"><div v-for="n in 3" :key="n"><i></i><i></i><i></i></div></div>
+        <div v-else class="reading-items" :class="{ dense }">
+          <article v-for="(item, index) in displayedNews" :key="item.id" class="reading-item" :class="{ selected: selectedNews?.id === item.id }">
+            <span class="journal-index" aria-hidden="true">{{ String((filters.page - 1) * 10 + index + 1).padStart(2, '0') }}</span>
+            <div class="reading-item-kicker"><span>{{ item.category_name || '综合资讯' }}</span><span>{{ item.source_name }}</span></div>
+            <router-link :to="'/news/' + item.id" class="reading-title"><h3>{{ item.title }}</h3></router-link>
+            <p class="reading-summary">{{ plainText(item.summary) || '这条资讯暂未提供摘要，打开全文了解更多。' }}</p>
+            <div class="reading-item-footer"><time>{{ beijingDate(item.published_at) }}</time><div><button :aria-label="'速览：' + item.title" :aria-pressed="selectedNews?.id === item.id" @click="preview(item)">速览 ↗</button><button :aria-label="(isSaved(item.id) ? '移出稍后读：' : '稍后读：') + item.title" :aria-pressed="isSaved(item.id)" @click="toggle(item)">{{ isSaved(item.id) ? '★ 已保存' : '☆ 稍后读' }}</button></div></div>
+          </article>
         </div>
-      </div>
-    </section>
-
-    <!-- News Section -->
-    <section id="news" class="py-16 sm:py-20" ref="newsRef">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <!-- Section header -->
-        <div class="flex items-end justify-between mb-10">
-          <div>
-            <h2 class="text-2xl sm:text-3xl font-bold text-white">{{ searchQuery ? '搜索结果' : '最新资讯' }}</h2>
-            <p class="text-stone-400 mt-2">每日精选财经要闻</p>
-          </div>
-        </div>
-
-        <!-- Category pills -->
-        <div class="flex flex-wrap gap-2 mb-6">
-          <button
-            class="category-pill"
-            :class="{ active: !selectedCategory }"
-            @click="selectCategory('')"
-          >全部</button>
-          <button
-            v-for="cat in categories"
-            :key="cat.slug"
-            class="category-pill"
-            :class="{ active: selectedCategory === cat.slug }"
-            @click="selectCategory(cat.slug)"
-          >{{ cat.name }}</button>
-        </div>
-
-        <!-- Search + Source filter -->
-        <div class="flex flex-col sm:flex-row gap-3 mb-8">
-          <div class="flex-1">
-            <div class="relative">
-              <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-              </svg>
-              <input
-                v-model="searchQuery"
-                type="text"
-                placeholder="搜索财经新闻..."
-                class="w-full pl-10 pr-4 py-2.5 rounded-full bg-stone-800 border border-stone-700 text-white text-sm placeholder-stone-500 focus:outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-colors"
-                @keyup.enter="handleSearch"
-              />
-            </div>
-          </div>
-          <select
-            v-model="selectedSource"
-            class="px-4 py-2.5 rounded-full bg-stone-800 border border-stone-700 text-white text-sm focus:outline-none focus:border-primary-500 transition-colors appearance-none cursor-pointer"
-            @change="handleSearch"
-          >
-            <option value="">全部来源</option>
-            <option v-for="src in sources" :key="src.id" :value="src.id">{{ src.name }}</option>
-          </select>
-        </div>
-
-        <!-- News grid -->
-        <div v-loading="loading" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 stagger-children">
-          <template v-if="newsList.length > 0">
-            <NewsCard v-for="item in newsList" :key="item.id" :news="item" />
-          </template>
-        </div>
-
-        <!-- Empty state -->
-        <div v-if="!loading && newsList.length === 0" class="text-center py-16">
-          <svg class="w-16 h-16 text-stone-700 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/>
-          </svg>
-          <p class="text-stone-500">暂无新闻数据</p>
-        </div>
-
-        <!-- Load more / Pagination -->
-        <div v-if="total > 0" class="mt-10 flex flex-col items-center gap-4">
-          <div class="flex items-center gap-2">
-            <button
-              v-if="currentPage > 1"
-              @click="changePage(currentPage - 1)"
-              class="px-4 py-2 rounded-full bg-stone-800 hover:bg-stone-700 text-white text-sm font-medium transition-colors border border-stone-700"
-            >上一页</button>
-            <span class="text-sm text-stone-500 px-4">{{ currentPage }} / {{ Math.ceil(total / pageSize) }}</span>
-            <button
-              v-if="currentPage * pageSize < total"
-              @click="changePage(currentPage + 1)"
-              class="px-4 py-2 rounded-full bg-stone-800 hover:bg-stone-700 text-white text-sm font-medium transition-colors border border-stone-700"
-            >下一页</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Sources Section -->
-    <section id="sources" class="py-16 sm:py-20 bg-stone-900/50" ref="sourcesRef">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="text-center mb-12">
-          <h2 class="text-2xl sm:text-3xl font-bold text-white">数据源</h2>
-          <p class="text-stone-400 mt-2">覆盖全球主流财经媒体与监管机构</p>
-        </div>
-
-        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-          <button
-            v-for="src in sources"
-            :key="src.id"
-            class="card-hover group flex flex-col items-center p-4 rounded-xl bg-stone-800/50 border border-stone-700/50 hover:border-primary-500/50 transition-all"
-            @click="filterBySource(src.id)"
-          >
-            <div class="w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-lg mb-3" :style="{ background: getSourceGradient(src.name) }">
-              {{ getSourceIcon(src.name) }}
-            </div>
-            <span class="text-sm font-medium text-stone-300 group-hover:text-white transition-colors">{{ src.name }}</span>
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <!-- CTA Section -->
-    <section v-if="!authStore.isLoggedIn" class="py-16 sm:py-20">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="relative rounded-3xl bg-gradient-to-br from-primary-600 to-primary-800 p-8 sm:p-12 lg:p-16 overflow-hidden">
-          <div class="absolute inset-0 -z-10">
-            <div class="absolute top-0 right-0 w-96 h-96 bg-white/10 rounded-full blur-3xl"></div>
-            <div class="absolute bottom-0 left-0 w-96 h-96 bg-primary-400/20 rounded-full blur-3xl"></div>
-          </div>
-          <div class="relative max-w-2xl">
-            <h2 class="text-2xl sm:text-3xl lg:text-4xl font-bold text-white mb-4">
-              开启你的智能财经阅读之旅
-            </h2>
-            <p class="text-lg text-primary-100 mb-8">
-              注册即可体验 AI 个性化推荐，根据你的阅读偏好，每日精选最相关的财经资讯。
-            </p>
-            <div class="flex flex-col sm:flex-row gap-4">
-              <router-link to="/register" class="inline-flex items-center justify-center px-8 py-3.5 rounded-full bg-white text-primary-700 font-semibold hover:bg-primary-50 transition-colors">
-                免费注册
-              </router-link>
-              <router-link to="/login" class="inline-flex items-center justify-center px-8 py-3.5 rounded-full bg-primary-500/30 text-white font-semibold hover:bg-primary-500/40 transition-colors border border-white/20">
-                已有账号？登录
-              </router-link>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
+        <div v-if="!loading && !errorMessage && !displayedNews.length" class="news-empty"><span>◎</span><h3>{{ mode === 'saved' && !saved.length ? '把值得再读的资讯留在这里' : '当前条件下没有资讯' }}</h3><p>{{ mode === 'saved' && !saved.length ? '点击新闻下方的「稍后读」即可保存。' : '试试放宽时间、来源或分类条件。' }}</p><button class="fnh-button secondary" @click="mode === 'saved' && !saved.length ? switchMode('all') : clearFilters()">{{ mode === 'saved' && !saved.length ? '浏览资讯' : '清除筛选' }}</button></div>
+        <div v-if="total > 0" class="news-pagination"><span>第 {{ filters.page }} / {{ Math.max(1, Math.ceil(total / 10)) }} 页</span><div><button :disabled="filters.page <= 1 || loading" aria-label="上一页" @click="changePage(filters.page - 1)">← 上一页</button><button :disabled="filters.page * 10 >= total || loading" aria-label="下一页" @click="changePage(filters.page + 1)">下一页 →</button></div></div>
+      </section>
+      <aside ref="contextRef" class="reading-context" aria-label="资讯速览与 AI 解读">
+        <section v-if="selectedNews" class="reading-preview" aria-labelledby="preview-heading">
+          <div class="preview-top"><p class="eyebrow">QUICK READ</p><button aria-label="关闭速览" @click="selectedNews = null">×</button></div>
+          <p class="reading-preview-source">{{ selectedNews.source_name }} · {{ beijingDate(selectedNews.published_at) }}</p>
+          <h2 id="preview-heading">{{ selectedNews.title }}</h2><p class="preview-summary">{{ plainText(selectedNews.summary) || '暂无摘要，请打开全文。' }}</p>
+          <router-link :to="'/news/' + selectedNews.id" class="fnh-button secondary">阅读全文与评论 ↗</router-link>
+          <button v-if="authStore.isLoggedIn" class="preview-ai" @click="askAbout(selectedNews)">✳ 让 AI 检索相关背景 →</button><router-link v-else to="/login" class="preview-ai">登录后使用 AI 解读 →</router-link>
+          <p class="reading-hint">速览展示新闻摘要，不是 AI 生成结论。</p>
+        </section>
+        <section v-else class="assistant-panel"><div class="assistant-panel-top"><span class="ai-symbol">✳</span><span class="eyebrow">FNH INTELLIGENCE</span></div><h2>看见信息<br>也看清来处</h2><p>点击资讯「速览」快速阅读摘要；使用 AI 追问背景，并沿着引用返回来源。</p><router-link to="/agent">打开智能助手 <span>↗</span></router-link></section>
+        <section v-if="authStore.isLoggedIn && recommendedNews.length" class="reading-recommendations"><p class="eyebrow">FOR YOU · 为你推荐</p><router-link v-for="item in recommendedNews" :key="item.id" :to="'/news/' + item.id"><span>{{ item.source_name }}</span><h3>{{ item.title }}</h3></router-link></section>
+        <div class="reading-note"><span class="eyebrow">A LITTLE MORE CONTEXT</span><p>保持好奇<br>也保留判断</p><span>AI 分析仅供参考，不构成投资建议</span></div>
+      </aside>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { getNewsList, getCategories, getSources, getRecommendedNews } from '@/api/news'
 import { useAuthStore } from '@/stores/auth'
+import { useReadingList } from '@/composables/useReadingList'
+import { parseFilters, filterQuery, newsParams, filterSaved, plainText, beijingDate } from '@/utils/reading'
+import type { ReadingFilters } from '@/utils/reading'
 import type { NewsItem, Category, Source } from '@/types'
-import NewsCard from '@/components/NewsCard.vue'
+import WhiteParticleField from '@/components/WhiteParticleField.vue'
+import '@/styles/reading-workspace.css'
 
-const authStore = useAuthStore()
-const recommendedNews = ref<NewsItem[]>([])
-const recommendedRef = ref<HTMLElement>()
-const newsRef = ref<HTMLElement>()
-const sourcesRef = ref<HTMLElement>()
 
-const searchQuery = ref('')
-const selectedCategory = ref('')
-const selectedSource = ref<number | ''>('')
-const currentPage = ref(1)
-const pageSize = 12
-const total = ref(0)
-const loading = ref(false)
-const newsList = ref<NewsItem[]>([])
-const categories = ref<Category[]>([])
-const sources = ref<Source[]>([])
-
-// Source gradient mapping — warm earthy tones
-const sourceGradients: Record<string, string> = {
-  '澎湃新闻': 'linear-gradient(135deg, #c2410c 0%, #ea580c 100%)',
-  '华尔街见闻': 'linear-gradient(135deg, #9a3412 0%, #d4612e 100%)',
-  '东方财富': 'linear-gradient(135deg, #d4612e 0%, #f59e0b 100%)',
-  '财联社': 'linear-gradient(135deg, #c2410c 0%, #ea580c 100%)',
-  '36': 'linear-gradient(135deg, #ea580c 0%, #fbbf24 100%)',
-  '虎嗅': 'linear-gradient(135deg, #9a3412 0%, #d4612e 100%)',
-  '界面新闻': 'linear-gradient(135deg, #d4612e 0%, #f59e0b 100%)',
-  '第一财经': 'linear-gradient(135deg, #ea580c 0%, #fbbf24 100%)',
-  '证券时报': 'linear-gradient(135deg, #c2410c 0%, #ea580c 100%)',
-  '新浪财经': 'linear-gradient(135deg, #c2410c 0%, #ea580c 100%)',
-  '雪球': 'linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%)',
-  '同花顺': 'linear-gradient(135deg, #ea580c 0%, #fbbf24 100%)',
-  'SEC EDGAR': 'linear-gradient(135deg, #7c2d12 0%, #c2410c 100%)',
-  'GitHub': 'linear-gradient(135deg, #9a3412 0%, #d4612e 100%)',
-  'Bloomberg': 'linear-gradient(135deg, #9a3412 0%, #d4612e 100%)',
-  'Reuters': 'linear-gradient(135deg, #ea580c 0%, #fbbf24 100%)',
+const authStore = useAuthStore(), route = useRoute(), router = useRouter()
+const { saved, storageError, toggle } = useReadingList()
+const filters = computed(() => parseFilters(route.query))
+const mode = computed(() => route.query.view === 'saved' ? 'saved' : 'all')
+const searchDraft = ref(filters.value.keyword), sourceQuery = ref(''), dense = ref(false)
+const newsRef = ref<HTMLElement>(), contextRef = ref<HTMLElement>()
+const selectedNews = ref<NewsItem | null>(null)
+const newsList = ref<NewsItem[]>([]), recommendedNews = ref<NewsItem[]>([])
+const categories = ref<Category[]>([]), sources = ref<Source[]>([])
+const loading = ref(false), errorMessage = ref(''), metadataError = ref(false), serverTotal = ref(0)
+const editionDate = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
+const visibleSources = computed(() => sources.value.filter(source => source.name.toLowerCase().includes(sourceQuery.value.trim().toLowerCase())))
+const savedResults = computed(() => filterSaved(saved.value, filters.value))
+const total = computed(() => mode.value === 'saved' ? savedResults.value.length : serverTotal.value)
+const displayedNews = computed(() => mode.value === 'saved' ? savedResults.value.slice((filters.value.page - 1) * 10, filters.value.page * 10) : newsList.value)
+const isSaved = (id: number) => saved.value.some(item => item.id === id)
+const activeFilters = computed(() => {
+  const f = filters.value
+  return [
+    { key: 'keyword', label: f.keyword && '关键词：' + f.keyword, reset: '' },
+    { key: 'category', label: f.category && (categories.value.find(c => c.slug === f.category)?.name || f.category), reset: '' },
+    { key: 'source', label: f.source && (sources.value.find(s => String(s.id) === f.source)?.name || '来源 ' + f.source), reset: '' },
+    { key: 'range', label: f.range !== 'all' && ({ today: '今天 · 北京时间', '7d': '最近 7 天', '30d': '最近 30 天' }[f.range]), reset: 'all' },
+    { key: 'sort', label: f.sort === 'published_asc' && '最早优先', reset: 'published_desc' },
+  ].filter(entry => entry.label)
+})
+function updateFilters(changes: Partial<ReadingFilters>, view: 'all' | 'saved' = mode.value) {
+  router.push({ path: '/', query: { ...filterQuery({ ...filters.value, ...changes }), view: view === 'saved' ? 'saved' : undefined }, hash: '#news' })
 }
-const defaultGradients = [
-  'linear-gradient(135deg, #9a3412 0%, #d4612e 100%)',
-  'linear-gradient(135deg, #c2410c 0%, #ea580c 100%)',
-  'linear-gradient(135deg, #d4612e 0%, #f59e0b 100%)',
-  'linear-gradient(135deg, #ea580c 0%, #fbbf24 100%)',
-  'linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%)',
-  'linear-gradient(135deg, #7c2d12 0%, #c2410c 100%)',
-]
-
-const sourceIcons: Record<string, string> = {
-  '澎湃新闻': '澎', '华尔街见闻': '华', '东方财富': '东',
-  '财联社': '财', '36氪': '36', '虎嗅': '虎',
-  '界面新闻': '界', '第一财经': '一', '证券时报': '证',
-  '新浪财经': '新', '雪球': '雪', '同花顺': '同',
-  'SEC EDGAR': 'SEC', 'GitHub': 'GH', 'Bloomberg': 'BB',
-  'Reuters': 'R',
+function setFilter(key: string, value: string) { updateFilters({ [key]: value, page: 1 }) }
+function search() { setFilter('keyword', searchDraft.value.trim().slice(0, 200)) }
+function clearFilters() { updateFilters(parseFilters({})) }
+function switchMode(view: 'all' | 'saved') { updateFilters(parseFilters({}), view) }
+function showToday() { updateFilters({ ...parseFilters({}), range: 'today' }, 'all') }
+function changePage(page: number) { updateFilters({ page }); scrollToNews() }
+function scrollToNews() { newsRef.value?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }) }
+async function preview(item: NewsItem) {
+  selectedNews.value = item
+  await nextTick()
+  if (window.innerWidth < 1180) contextRef.value?.scrollIntoView({ block: 'start', behavior: 'auto' })
 }
-
-function getSourceGradient(name: string): string {
-  if (sourceGradients[name]) return sourceGradients[name]
-  // Hash-based fallback
-  let hash = 0
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) % defaultGradients.length
-  return defaultGradients[Math.abs(hash)]
+function askAbout(item: NewsItem) {
+  router.push({ path: '/agent', query: { question: '请检索与「' + item.title.slice(0, 500) + '」相关的新闻，梳理背景、区分事实与分析，并给出可核对的引用。若没有查到，请明确说明。' } })
 }
-
-function getSourceIcon(name: string): string {
-  return sourceIcons[name] || name.charAt(0)
-}
-
-function selectCategory(slug: string) {
-  selectedCategory.value = slug
-  currentPage.value = 1
-  fetchNews()
-}
-
-function scrollToNews() {
-  newsRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
-function scrollToSources() {
-  sourcesRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
-
-function filterBySource(sourceId: number) {
-  selectedSource.value = sourceId
-  selectedCategory.value = ''
-  searchQuery.value = ''
-  currentPage.value = 1
-  fetchNews()
-  scrollToNews()
-}
-
+let requestId = 0, disposed = false
 async function fetchNews() {
+  const id = ++requestId
+  errorMessage.value = ''
+  selectedNews.value = null
+  if (mode.value === 'saved') { loading.value = false; return }
   loading.value = true
   try {
-    const params: Record<string, any> = {
-      page: currentPage.value,
-      page_size: pageSize
-    }
-    if (searchQuery.value) params.keyword = searchQuery.value
-    if (selectedCategory.value) params.category = selectedCategory.value
-    if (selectedSource.value) params.source_id = selectedSource.value
-
-    const response = await getNewsList(params)
-    newsList.value = response.data.items
-    total.value = response.data.total
-  } catch (error) {
-    console.error('Failed to fetch news:', error)
-  } finally {
-    loading.value = false
-  }
+    const response = await getNewsList(newsParams(filters.value))
+    if (disposed || id !== requestId) return
+    newsList.value = response.data.items; serverTotal.value = response.data.total
+    const lastPage = Math.max(1, Math.ceil(serverTotal.value / 10))
+    if (filters.value.page > lastPage) updateFilters({ page: lastPage })
+  } catch { if (!disposed && id === requestId) { newsList.value = []; serverTotal.value = 0; errorMessage.value = '资讯加载失败，请重试。' } }
+  finally { if (!disposed && id === requestId) loading.value = false }
 }
-
-async function fetchCategories() {
-  try {
-    const response = await getCategories()
-    categories.value = response.data
-  } catch (error) {
-    console.error('Failed to fetch categories:', error)
-  }
+async function loadMetadata() {
+  metadataError.value = false
+  const results = await Promise.allSettled([getCategories(), getSources()])
+  if (disposed) return
+  if (results[0].status === 'fulfilled') categories.value = results[0].value.data
+  if (results[1].status === 'fulfilled') sources.value = results[1].value.data
+  metadataError.value = results.some(result => result.status === 'rejected')
 }
-
-async function fetchSources() {
-  try {
-    const response = await getSources()
-    sources.value = response.data
-  } catch (error) {
-    console.error('Failed to fetch sources:', error)
-  }
-}
-
 async function fetchRecommendations() {
-  if (!authStore.isLoggedIn) return
-  try {
-    const response = await getRecommendedNews(6)
-    recommendedNews.value = response.data
-  } catch (error) {
-    console.error('Failed to fetch recommendations:', error)
-  }
+  const token = authStore.token
+  if (!authStore.isLoggedIn) { recommendedNews.value = []; return }
+  try { const result = await getRecommendedNews(3); if (!disposed && token === authStore.token) recommendedNews.value = result.data }
+  catch { /* Recommendations are optional; main feed remains usable. */ }
 }
+watch(() => route.query, () => { searchDraft.value = filters.value.keyword; fetchNews() })
+watch(() => savedResults.value.length, () => { if (mode.value === 'saved' && filters.value.page > Math.max(1, Math.ceil(total.value / 10))) updateFilters({ page: Math.max(1, Math.ceil(total.value / 10)) }) })
 
-function handleSearch() {
-  currentPage.value = 1
-  fetchNews()
-}
-
-function changePage(page: number) {
-  currentPage.value = page
-  fetchNews()
-  scrollToNews()
-}
-
-// --- WebSocket real-time news push ---
-const ws = ref<WebSocket | null>(null)
-const newNewsBanner = ref(false)
+// Preserve the existing production protocol; clean up reconnects on navigation/logout.
+let socket: WebSocket | null = null
+let reconnect: ReturnType<typeof setTimeout> | undefined, ping: ReturnType<typeof setInterval> | undefined
 const newNewsCount = ref(0)
-const newNewsSource = ref('')
-let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null
-
+function stopWS() {
+  clearTimeout(reconnect); clearInterval(ping)
+  if (socket) { socket.onclose = null; socket.onmessage = null; socket.onerror = null; socket.close(); socket = null }
+}
 function connectWS() {
-  if (!authStore.isLoggedIn || !authStore.token) return
-
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const url = `${protocol}//${window.location.host}/ws/news`
-  const socket = new WebSocket(url)
-  ws.value = socket
-
-  socket.onopen = () => {
-    socket.send(JSON.stringify({ type: 'auth', token: authStore.token }))
+  stopWS()
+  if (disposed || !authStore.token) return
+  const connection = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws/news?token=' + encodeURIComponent(authStore.token))
+  socket = connection
+  connection.onmessage = event => {
+    try { const message = JSON.parse(event.data); if (message.type === 'new_news' && message.data) newNewsCount.value += Number(message.data.new_count) > 0 ? Number(message.data.new_count) : 1 } catch { /* Malformed notification. */ }
   }
-
-  socket.onmessage = (event) => {
-    try {
-      const msg = JSON.parse(event.data)
-      if (msg.type === 'new_news' && msg.data) {
-        newNewsCount.value += msg.data.new_count || 1
-        newNewsSource.value = msg.data.source_name || ''
-        newNewsBanner.value = true
-      }
-    } catch { /* ignore malformed */ }
-  }
-
-  socket.onclose = (event) => {
-    ws.value = null
-    if (event.code === 4001) return
-    wsReconnectTimer = setTimeout(connectWS, 5000)
-  }
-
-  socket.onerror = () => {
-    socket.close()
-  }
-
-  const pingInterval = setInterval(() => {
-    if (socket.readyState === WebSocket.OPEN) {
-      socket.send('ping')
-    } else {
-      clearInterval(pingInterval)
-    }
-  }, 30000)
+  connection.onclose = event => { clearInterval(ping); socket = null; if (!disposed && event.code !== 4001 && authStore.token) reconnect = setTimeout(connectWS, 5000) }
+  connection.onerror = () => connection.close()
+  ping = setInterval(() => { if (connection.readyState === WebSocket.OPEN) connection.send('ping') }, 30000)
 }
-
-function dismissBanner() {
-  newNewsBanner.value = false
-  newNewsCount.value = 0
-  newNewsSource.value = ''
-}
-
-function refreshForNew() {
-  dismissBanner()
-  currentPage.value = 1
-  fetchNews()
-  if (authStore.isLoggedIn) fetchRecommendations()
-}
-
-onMounted(() => {
-  fetchRecommendations()
-  fetchNews()
-  fetchCategories()
-  fetchSources()
-  connectWS()
-})
-
-onUnmounted(() => {
-  if (ws.value) {
-    ws.value.onclose = null
-    ws.value.close()
-  }
-  if (wsReconnectTimer) clearTimeout(wsReconnectTimer)
-})
+function refreshForNew() { newNewsCount.value = 0; if (mode.value === 'saved' || filters.value.page !== 1) switchMode('all'); else fetchNews(); fetchRecommendations() }
+watch(() => authStore.token, () => { connectWS(); fetchRecommendations() })
+onMounted(() => { fetchNews(); loadMetadata(); fetchRecommendations(); connectWS() })
+onUnmounted(() => { disposed = true; requestId++; stopWS() })
 </script>
 
-<style scoped>
-.banner-slide-enter-active,
-.banner-slide-leave-active {
-  transition: transform 0.35s ease, opacity 0.35s ease;
+<style>
+/* FNH Journal: original implementation inspired by the editorial hierarchy and
+   responsive navigation of Awwwards' St. Louis Magazine and Aerospace Global News.
+   Deliberately scoped to the reading home to preserve account and research UI. */
+.reading-home { --journal-accent:#ed956d; --journal-line:#343731; max-width:1512px; padding:0 48px; }
+.reading-home .reading-hero { min-height:344px; display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:64px; border-bottom:0; }
+.reading-home .hero-copy { padding:40px 0 34px; }
+.reading-home .hero-copy .eyebrow { font-size:10px; letter-spacing:2px; color:#b8b9b1; }
+.reading-home .hero-copy h1 { position:relative; width:fit-content; font-family:"Noto Serif SC","Songti SC",SimSun,serif; font-size:clamp(36px,4.1vw,60px); font-weight:500; letter-spacing:1px; line-height:1.32; margin:22px 0 16px; color:#f0eee6; }
+.reading-home .hero-copy h1 span { display:inline; margin:0; color:#f0eee6; }
+.reading-home .hero-copy h1 em { display:inline-block; font-family:Arial,sans-serif; font-size:.72em; font-style:normal; margin-left:18px; color:var(--journal-accent); vertical-align:top; }
+.reading-home .hero-description { font-size:13px; color:#aeb2ac; line-height:1.9; margin:0 0 22px; }
+.reading-home .hero-actions { gap:25px; }
+.reading-home .fnh-button.primary { background:#edece2; color:#171b17; border-radius:2px; padding:11px 16px; font-size:12px!important; }
+.reading-home .fnh-button.primary:hover { background:#fff; transform:translateY(-2px); }
+.reading-home .hero-assistant { font-size:12px; }
+.journal-cover { height:268px; align-self:center; display:flex; flex-direction:column; position:relative; overflow:hidden; background:#e8e8dc; color:#242b23; padding:20px 22px; }
+.cover-top,.cover-bottom { display:flex; justify-content:space-between; position:relative; z-index:1; }
+.cover-top { font:9px/1.5 ui-monospace,monospace; letter-spacing:1px; }
+.cover-top span:last-child { letter-spacing:2px; }
+.cover-bottom { align-items:flex-end; margin-top:auto; }
+.cover-bottom strong { font-family:"Songti SC",SimSun,serif; font-size:23px; line-height:1.5; font-weight:500; }
+.cover-bottom>span { font:8px/1.8 ui-monospace,monospace; text-align:right; letter-spacing:1px; }
+.perspective-art { position:absolute; width:225px; height:225px; top:28px; left:68px; transform:rotate(-28deg); }
+.perspective-art i { position:absolute; inset:10px; border:1px solid #566650; border-radius:50%; }
+.perspective-art i:nth-child(2) { transform:scaleX(.78); }
+.perspective-art i:nth-child(3) { transform:scaleX(.5); }
+.perspective-art i:nth-child(4) { transform:scaleX(.2); }
+.perspective-art i:nth-child(5) { transform:scaleY(.68); }
+.perspective-art i:nth-child(6) { transform:scaleY(.3); }
+.art-axis { position:absolute; height:1px; background:#59634e; width:260px; top:50%; left:-18px; transform:rotate(-22deg); }
+.art-point { position:absolute; width:26px; height:26px; border-radius:50%; background:#d36943; top:76px; right:6px; box-shadow:0 0 0 6px #e8e8dc; }
+.reading-home .edition-strip { border-top:1px solid #9b9d91; border-bottom:1px solid var(--journal-line); min-height:48px; font-size:10px; }
+.reading-home .edition-label { letter-spacing:1.7px; font-size:8px; }
+.reading-home .edition-facts { color:#b9bdb4; }
+.reading-home .reading-workspace { grid-template-columns:184px minmax(0,1fr) 270px; gap:32px; padding-top:30px; }
+.reading-home .reading-nav { padding-right:22px; border-color:var(--journal-line); }
+.reading-home .reading-nav>.eyebrow { font-size:9px; color:#a9b0a4; letter-spacing:1.7px; }
+.reading-home .reading-sections { gap:3px; margin-top:16px; }
+.reading-home .reading-sections button { padding:12px 9px; border-radius:2px; font-size:12px; }
+.reading-home .reading-sections button.active { border-color:#3e4a37; background:#252d22; color:#dae6cc; }
+.reading-home .source-search { border-radius:2px; }
+.reading-home .reading-source-list .directory-source { font-size:11px!important; min-height:40px; }
+.reading-home .source-monogram { background:#242923; border-color:#3b4536; color:#c6cfba; border-radius:2px; }
+.reading-home .section-heading { margin-bottom:18px; }
+.reading-home .section-heading .eyebrow { font-size:9px; letter-spacing:1.7px; color:var(--journal-accent); }
+.reading-home .section-heading h2 { font-family:"Noto Serif SC","Songti SC",SimSun,serif; font-size:28px; font-weight:500; letter-spacing:1px; }
+.reading-home .news-search { background:#161a17; border-color:#383e36; border-radius:2px; padding:0 13px; gap:10px; }
+.reading-home .news-search input { font-size:12px; }
+.reading-home .news-search button { color:#d6d9cf; }
+.reading-home .category-tabs { gap:4px; margin-top:16px; overflow-x:auto; flex-wrap:nowrap; }
+.reading-home .category-tabs button { border-radius:2px; font-size:11px; padding:8px 11px; flex-shrink:0; }
+.reading-home .category-tabs button.active { background:#edece2; border-color:#edece2; color:#171b17; }
+.reading-home .reading-filterbar { padding-top:5px; padding-bottom:14px; border-color:var(--journal-line); }
+.reading-home .reading-filterbar select,.reading-home .density-button { background:transparent; border-color:#3a3f37; border-radius:2px; color:#b9c0b1; }
+.reading-home .reading-filterbar select option { background:#161a17; color:#eee; }
+.reading-home .reading-item { position:relative; padding:24px 0 22px 38px; border-color:var(--journal-line); transition:background .2s; }
+.reading-home .reading-item:hover { background:#ffffff03; }
+.journal-index { position:absolute; left:0; top:23px; font:11px/1.5 ui-monospace,monospace; color:#8b9485; }
+.reading-home .reading-item-kicker { font-size:10px; gap:10px; margin-bottom:10px; }
+.reading-home .reading-item-kicker span:first-child { color:var(--journal-accent); }
+.reading-home .reading-item-kicker span+span::before { content:'/'; color:#747e6b; margin-right:10px; }
+.reading-home .reading-title h3 { font-size:19px; font-weight:550; letter-spacing:0; line-height:1.7; color:#e8e9e1; }
+.reading-home .reading-title:hover h3 { color:#f1bb95; }
+.reading-home .reading-summary { font-size:12px; line-height:1.95; color:#a2aaa0; }
+.reading-home .reading-item-footer { color:#909b8d; }
+.reading-home .reading-item-footer button { min-height:30px; padding:4px; }
+.reading-home .reading-item.selected { background:#1a211a; border-color:#738466; }
+.reading-home .reading-items.dense .reading-item { padding-left:38px; }
+.reading-home .reading-items.dense .journal-index { top:16px; }
+.reading-home .assistant-panel { border:1px solid #536148; border-radius:2px; background:#202a20; padding:25px; }
+.reading-home .assistant-panel-top { align-items:center; }
+.reading-home .assistant-panel .ai-symbol { background:transparent; border:0; color:#cedcbd; font-size:32px; }
+.reading-home .assistant-panel .eyebrow { font-size:8px; color:#c0ceb0; letter-spacing:1.5px; }
+.reading-home .assistant-panel h2 { font-family:"Songti SC",SimSun,serif; font-weight:500; font-size:30px; line-height:1.5; color:#e7eadd; margin:20px 0 16px; }
+.reading-home .assistant-panel p { color:#b9c3b2; line-height:2; }
+.reading-home .assistant-panel>a { color:#e4ecd9; border-top:1px solid #526047; padding-top:18px; }
+.reading-home .reading-note { border:0; border-top:1px solid var(--journal-line); padding:22px 0; }
+.reading-home .reading-note p { font-family:"Songti SC",SimSun,serif; font-size:27px; line-height:1.6; color:#bfc8b7; }
+.reading-home .reading-preview { border-color:#59664e; border-radius:2px; background:#1a221a; }
+.reading-home .reading-preview h2 { font-family:"Songti SC",SimSun,serif; font-size:21px; }
+.reading-home :is(input,button,select,a):focus-visible { outline:2px solid #efb389; outline-offset:4px; }
+@media (min-width:1500px) { .reading-home .reading-workspace { grid-template-columns:200px minmax(0,1fr) 286px; gap:40px; } }
+@media (max-width:1179px) {
+  .reading-home { padding:0 28px; }
+  .reading-home .reading-hero { grid-template-columns:minmax(0,1fr) 270px; gap:28px; }
+  .journal-cover { height:255px; padding:18px; }
+  .perspective-art { left:38px; }
+  .reading-home .reading-workspace { grid-template-columns:166px minmax(0,1fr); gap:25px; }
 }
-.banner-slide-enter-from,
-.banner-slide-leave-to {
-  transform: translateY(-100%);
-  opacity: 0;
+@media (max-width:800px) and (min-width:701px) {
+  .reading-home .reading-hero { grid-template-columns:minmax(0,1fr) 220px; gap:20px; }
+  .reading-home .hero-copy h1 { font-size:35px; }
+  .reading-home .hero-copy h1 em { margin-left:8px; }
+  .cover-bottom>span { display:none; }
+  .perspective-art { left:12px; }
 }
+@media (max-width:700px) {
+  .reading-home { padding:0 20px; }
+  .reading-home .reading-hero { grid-template-columns:minmax(0,1fr); gap:0; min-height:0; }
+  .reading-home .hero-copy { padding:32px 0 28px; }
+  .reading-home .hero-copy .eyebrow { font-size:8px; letter-spacing:1.1px; }
+  .reading-home .hero-copy h1 { font-size:clamp(29px,7.7vw,47px); line-height:1.45; letter-spacing:0; margin:18px 0 12px; }
+  .reading-home .hero-copy h1 span { display:inline; }
+  .reading-home .hero-copy h1 em { margin-left:9px; }
+  .reading-home .hero-description { max-width:100%; font-size:12px; }
+  .reading-home .hero-actions { gap:16px; flex-wrap:wrap; }
+  .reading-home .hero-assistant { font-size:11px; }
+  .journal-cover { display:none; }
+  .reading-home .edition-strip { padding:12px 0; gap:8px; }
+  .reading-home .reading-workspace { grid-template-columns:minmax(0,1fr); gap:22px; padding-top:20px; }
+  .reading-home .reading-nav { padding:0 0 12px; border-right:0; }
+  .reading-home .reading-sections { margin:0; gap:6px; }
+  .reading-home .reading-sections button { padding:12px 8px; }
+  .reading-home .reading-sources { margin-top:14px; }
+  .reading-home .reading-source-list .directory-source { min-height:36px; }
+  .reading-home .section-heading h2 { font-size:26px; }
+  .reading-home .reading-item { padding-left:28px; }
+  .reading-home .reading-title h3 { font-size:17px; line-height:1.8; }
+  .reading-home .reading-item-footer { font-size:10px; gap:5px; }
+  .reading-home .reading-item-footer>div { gap:9px; }
+  .reading-home .reading-item-footer button { min-height:36px; }
+  .reading-home .reading-items.dense .reading-item { padding-left:28px; }
+  .reading-home .category-tabs button { min-height:36px; }
+}
+@media (prefers-reduced-motion:reduce) { .reading-home * { transition:none!important; } }
 </style>
+

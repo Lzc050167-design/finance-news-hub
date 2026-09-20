@@ -1,7 +1,7 @@
 """Scheduler service for periodic news collection.
 
-Uses APScheduler to schedule collection jobs for each enabled source
-based on their configured fetch_interval.
+Uses APScheduler to start one sequential collection batch every day at
+04:00 Beijing time.
 
 Run with: python -m app.tasks.scheduler
 """
@@ -14,89 +14,167 @@ from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
-from apscheduler.triggers.interval import IntervalTrigger
 
 from app.core.cache import get_redis
 from app.core.database import async_session_factory, init_db
 from app.core.logging import logger
+from app.models.crawl_task import CrawlTask
 from app.models.news import News
 from app.models.source import Source
-from app.services.collection import CollectionService, _collection_lock
+from app.services.collection import CollectionService
+from app.services.collection_quota import BEIJING_TIMEZONE, beijing_day_utc_bounds
 
 from sqlalchemy import select, update, func
-
-from datetime import date
-
-
-# How often (seconds) to re-scan for new/disabled sources
-RESYNC_INTERVAL_SECONDS = 300  # 5 minutes
 
 # ═══════════════════════════════════════════════════════════════
 # 每日新抓取新闻上限（与 pipeline.py 的 DAILY_NEWS_LIMIT 保持一致）
 DAILY_HARD_LIMIT = 20
+# A stuck RSS/content/LLM request must not keep the scheduler blocked forever.
+COLLECTION_TIMEOUT_SECONDS = 10 * 60
+STALE_TASK_MINUTES = 15
 # ═══════════════════════════════════════════════════════════════
 
 
 async def _today_news_count() -> int:
-    """Return the number of news articles created today (UTC)."""
+    """Count UTC-stored articles in the current Beijing calendar day."""
     async with async_session_factory() as session:
-        today_start = datetime.combine(date.today(), datetime.min.time())
+        day_start, day_end = beijing_day_utc_bounds()
         stmt = select(func.count()).select_from(News).where(
-            News.created_at >= today_start
+            News.created_at >= day_start,
+            News.created_at < day_end,
         )
         result = await session.execute(stmt)
         return result.scalar() or 0
 
 
+async def mark_stale_crawl_tasks() -> None:
+    """Close crawl tasks left running by an interrupted scheduler process."""
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=STALE_TASK_MINUTES)
+    async with async_session_factory() as session:
+        stmt = (
+            update(CrawlTask)
+            .where(
+                CrawlTask.status == "running",
+                CrawlTask.started_at < cutoff,
+            )
+            .values(
+                status="failed",
+                finished_at=datetime.now(timezone.utc),
+                error_message="Marked failed after scheduler interruption",
+            )
+        )
+        result = await session.execute(stmt)
+        await session.commit()
+        if result.rowcount:
+            logger.warning("Scheduler: marked {} stale crawl tasks as failed", result.rowcount)
+
+
 async def collect_source_job(source_id: int, source_name: str) -> None:
     """APScheduler job: run collection for a single source."""
-    async with _collection_lock:
-        # ── HARD LIMIT CHECK (second layer of defense) ──
-        today_count = await _today_news_count()
-        if today_count >= DAILY_HARD_LIMIT:
-            logger.info(
-                "Scheduler: daily hard limit reached ({}/{}), skipping '{}'",
-                today_count, DAILY_HARD_LIMIT, source_name,
-            )
-            return
+    # ── HARD LIMIT CHECK (second layer of defense) ──
+    today_count = await _today_news_count()
+    if today_count >= DAILY_HARD_LIMIT:
+        logger.info(
+            "Scheduler: daily hard limit reached ({}/{}), skipping '{}'",
+            today_count, DAILY_HARD_LIMIT, source_name,
+        )
+        return
 
-        logger.info("Scheduler: starting collection for '{}' (id={})", source_name, source_id)
-        try:
-            stats = await CollectionService.run_collection(source_id)
-            if "error" in stats:
-                logger.warning(
-                    "Scheduler: collection for '{}' returned error: {}",
-                    source_name,
-                    stats["error"],
-                )
-            else:
-                logger.info(
-                    "Scheduler: collection for '{}' done — fetched={}, new={}",
-                    source_name,
-                    stats.get("fetched", 0),
-                    stats.get("new", 0),
-                )
-            # Notify WebSocket clients if there are new articles
-            new_count = stats.get("new", 0)
-            if new_count > 0:
-                try:
-                    r = await get_redis()
-                    if r is not None:
-                        await r.publish("news:new", json.dumps({
-                            "source_id": source_id,
-                            "source_name": source_name,
-                            "new_count": new_count,
-                            "fetched": stats.get("fetched", 0),
-                        }))
-                        logger.debug("Scheduler: published news:new for '{}' ({} new)", source_name, new_count)
-                except Exception as exc:
-                    logger.debug("Scheduler: Redis publish failed (non-fatal): {}", exc)
-        except Exception as exc:
-            logger.error(
-                "Scheduler: unhandled error collecting '{}': {}",
+    logger.info("Scheduler: starting collection for '{}' (id={})", source_name, source_id)
+    try:
+        # CollectionService owns the shared collection lock. Acquiring it here
+        # as well caused a non-reentrant asyncio.Lock deadlock.
+        stats = await asyncio.wait_for(
+            CollectionService.run_collection(source_id),
+            timeout=COLLECTION_TIMEOUT_SECONDS,
+        )
+        if "error" in stats:
+            logger.warning(
+                "Scheduler: collection for '{}' returned error: {}",
                 source_name,
-                exc,
+                stats["error"],
             )
+        else:
+            logger.info(
+                "Scheduler: collection for '{}' done — fetched={}, new={}",
+                source_name,
+                stats.get("fetched", 0),
+                stats.get("new", 0),
+            )
+        # Notify WebSocket clients if there are new articles
+        new_count = stats.get("new", 0)
+        if new_count > 0:
+            try:
+                r = await get_redis()
+                if r is not None:
+                    await r.publish("news:new", json.dumps({
+                        "source_id": source_id,
+                        "source_name": source_name,
+                        "new_count": new_count,
+                        "fetched": stats.get("fetched", 0),
+                    }))
+                    logger.debug("Scheduler: published news:new for '{}' ({} new)", source_name, new_count)
+            except Exception as exc:
+                logger.debug("Scheduler: Redis publish failed (non-fatal): {}", exc)
+    except asyncio.TimeoutError:
+        logger.error(
+            "Scheduler: collection for '{}' timed out after {} seconds",
+            source_name,
+            COLLECTION_TIMEOUT_SECONDS,
+        )
+    except Exception as exc:
+        logger.error(
+            "Scheduler: unhandled error collecting '{}': {}",
+            source_name,
+            exc,
+        )
+
+
+async def _get_enabled_sources() -> list[Source]:
+    """Load sources when the daily batch starts, prioritising least-recently fetched."""
+    async with async_session_factory() as session:
+        stmt = (
+            select(Source)
+            .where(Source.enabled == True)
+            .order_by(Source.last_fetched_at.asc(), Source.id.asc())
+        )
+        result = await session.execute(stmt)
+        return list(result.scalars().all())
+
+
+async def collect_all_sources_job() -> None:
+    """Run enabled sources sequentially from 04:00 Beijing time.
+
+    One coordinator avoids starting every source simultaneously. The daily
+    and per-source/category limits remain enforced by the existing layers.
+    """
+    sources = await _get_enabled_sources()
+    logger.info(
+        "Scheduler: Beijing 04:00 collection batch starting with {} sources",
+        len(sources),
+    )
+
+    processed = 0
+    for source in sources:
+        if await _today_news_count() >= DAILY_HARD_LIMIT:
+            logger.info(
+                "Scheduler: Beijing daily limit reached; ending batch after {} sources",
+                processed,
+            )
+            break
+        await collect_source_job(source.id, source.name)
+        processed += 1
+
+    logger.info(
+        "Scheduler: Beijing 04:00 collection batch finished; processed={}/{}",
+        processed,
+        len(sources),
+    )
+
+
+def daily_collection_trigger() -> CronTrigger:
+    """Build the explicit Beijing-time schedule for the collection batch."""
+    return CronTrigger(hour=4, minute=0, timezone=BEIJING_TIMEZONE)
 
 
 NEWS_EXPIRY_DAYS = 90
@@ -124,58 +202,13 @@ async def archive_old_news_job() -> None:
         logger.error("Cleanup: error archiving old news: {}", exc)
 
 
-async def resync_sources(scheduler: AsyncIOScheduler, tracked_ids: set[int]) -> None:
-    """Re-scan sources table and add/remove scheduled jobs to match DB state."""
-    async with async_session_factory() as session:
-        stmt = select(Source).where(Source.enabled == True)
-        result = await session.execute(stmt)
-        enabled_sources = list(result.scalars().all())
-
-        stmt_disabled = select(Source.id).where(Source.enabled == False)
-        result_disabled = await session.execute(stmt_disabled)
-        disabled_ids = set(result_disabled.scalars().all())
-
-    current_ids = {s.id for s in enabled_sources}
-
-    # Remove jobs for disabled/deleted sources
-    for removed_id in tracked_ids - current_ids:
-        job_id = f"collect_{removed_id}"
-        job = scheduler.get_job(job_id)
-        if job:
-            job.remove()
-            logger.info("Scheduler: removed job for source id={}", removed_id)
-    tracked_ids -= disabled_ids
-    tracked_ids -= current_ids - tracked_ids  # clean up
-
-    # Add jobs for new sources
-    for source in enabled_sources:
-        if source.id not in tracked_ids:
-            job_id = f"collect_{source.id}"
-            interval_minutes = max(source.fetch_interval or 60, 5)  # minimum 5 min
-            scheduler.add_job(
-                collect_source_job,
-                trigger=IntervalTrigger(minutes=interval_minutes),
-                id=job_id,
-                args=[source.id, source.name],
-                replace_existing=True,
-                max_instances=1,
-                coalesce=True,
-            )
-            tracked_ids.add(source.id)
-            logger.info(
-                "Scheduler: added job for '{}' (id={}) every {} min",
-                source.name,
-                source.id,
-                interval_minutes,
-            )
-
-
 async def run_scheduler():
     """Main scheduler entry point. Sets up APScheduler and runs until stopped."""
     logger.info("Scheduler service starting...")
 
     # Ensure DB tables exist
     await init_db()
+    await mark_stale_crawl_tasks()
 
     scheduler = AsyncIOScheduler(
         timezone="UTC",
@@ -186,20 +219,17 @@ async def run_scheduler():
         },
     )
 
-    tracked_ids: set[int] = set()
-
-    # Initial source sync
-    await resync_sources(scheduler, tracked_ids)
-    logger.info("Scheduler: loaded {} sources", len(tracked_ids))
-
-    # Periodic resync to pick up new/disabled sources
+    # Daily collection: one sequential batch at 04:00 Beijing time.
     scheduler.add_job(
-        resync_sources,
-        trigger=IntervalTrigger(seconds=RESYNC_INTERVAL_SECONDS),
-        id="resync_sources",
-        args=[scheduler, tracked_ids],
+        collect_all_sources_job,
+        trigger=daily_collection_trigger(),
+        id="collect_all_sources_beijing_0400",
         replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=60 * 60,
     )
+    logger.info("Scheduler: added daily collection batch at 04:00 Asia/Shanghai")
 
     # Daily cleanup: archive news older than 90 days
     scheduler.add_job(
@@ -221,7 +251,7 @@ async def run_scheduler():
     signal.signal(signal.SIGTERM, handle_signal)
 
     scheduler.start()
-    logger.info("Scheduler started with {} collection jobs. Waiting...", len(tracked_ids))
+    logger.info("Scheduler started. Waiting for daily Beijing 04:00 collection batch...")
 
     await stop_event.wait()
 
@@ -235,3 +265,4 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         logger.info("Scheduler interrupted.")
         sys.exit(0)
+

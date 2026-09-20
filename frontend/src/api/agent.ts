@@ -32,9 +32,12 @@ export function getMessages(sessionId: number) {
 }
 
 export function chat(sessionId: number, data: ChatRequest) {
-  return client.post<ChatResponse>(`/v1/agent/sessions/${sessionId}/chat`, data)
+  // Tool-assisted answers often exceed the normal 15-second REST timeout.
+  // A timeout does not imply cancellation on the server; the UI requires a history check.
+  return client.post<ChatResponse>(`/v1/agent/sessions/${sessionId}/chat`, data, { timeout: 180000 })
 }
 
 export function deleteSession(id: number) {
   return client.delete(`/v1/agent/sessions/${id}`)
 }
+

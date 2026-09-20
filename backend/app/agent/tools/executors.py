@@ -54,6 +54,7 @@ async def search_local_news(
     articles = []
     for news in items:
         articles.append({
+            "id": news.id,
             "title": news.title,
             "summary": (news.summary or "")[:300],
             "source": news.source.name if news.source else "",
@@ -93,6 +94,7 @@ async def get_latest_news(
     headlines = []
     for news in items:
         headlines.append({
+            "id": news.id,
             "title": news.title,
             "source": news.source.name if news.source else "",
             "published_at": news.published_at.isoformat() if news.published_at else "",
@@ -204,3 +206,4 @@ TOOL_EXECUTORS: dict[str, Any] = {
     "get_news_sources": get_news_sources,
     "web_search": web_search,
 }
+
