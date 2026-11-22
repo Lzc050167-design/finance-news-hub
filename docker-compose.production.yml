@@ -1,0 +1,156 @@
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: fnh-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-finance_news}
+      MYSQL_USER: ${MYSQL_USER:-finance_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - fnh_mysql_data:/var/lib/mysql
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-time-zone=+08:00
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fnh-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: fnh-redis
+    restart: unless-stopped
+    volumes:
+      - fnh_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fnh-net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fnh-backend
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    volumes:
+      - ./backend/app/services:/app/app/services:ro
+      - ./backend/app/agent:/app/app/agent:ro
+      - ./backend/app/collectors:/app/app/collectors:ro
+      - ./backend/app/scripts:/app/app/scripts:ro
+      - ./backend/app/api/v1/admin.py:/app/app/api/v1/admin.py:ro
+      - ./backend/app/api/v1/users.py:/app/app/api/v1/users.py:ro
+      - ./backend/app/api/v1/messages.py:/app/app/api/v1/messages.py:ro
+      - ./backend/app/api/v1/agent.py:/app/app/api/v1/agent.py:ro
+      - ./backend/app/api/v1/auth.py:/app/app/api/v1/auth.py:ro
+      - ./backend/app/repositories:/app/app/repositories:ro
+      - ./backend/app/models:/app/app/models:ro
+      - ./backend/app/schemas:/app/app/schemas:ro
+      - ./backend/app/core/cache.py:/app/app/core/cache.py:ro
+      - ./backend/app/core/rate_limit.py:/app/app/core/rate_limit.py:ro
+      - ./backend/app/core/database.py:/app/app/core/database.py:ro
+      - ./backend/app/core/config.py:/app/app/core/config.py:ro
+      - ./backend/app/api/v1/comments.py:/app/app/api/v1/comments.py:ro
+      - ./backend/app/api/v1/news.py:/app/app/api/v1/news.py:ro
+      - ./backend/app/api/v1/recommendations.py:/app/app/api/v1/recommendations.py:ro
+      - ./backend/app/api/v1/ws.py:/app/app/api/v1/ws.py:ro
+      - ./backend/app/api/v1/health.py:/app/app/api/v1/health.py:ro
+      - ./backend/app/main.py:/app/app/main.py:ro
+      - ./backend/alembic:/app/alembic:ro
+    networks:
+      - fnh-net
+      - new-api-net
+
+  scheduler:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fnh-scheduler
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    depends_on:
+      mysql:
+        condition: service_healthy
+    command: python -m app.tasks.scheduler
+    volumes:
+      - ./backend/app/services:/app/app/services:ro
+      - ./backend/app/tasks/scheduler.py:/app/app/tasks/scheduler.py:ro
+      - ./backend/app/collectors:/app/app/collectors:ro
+      - ./backend/app/scripts:/app/app/scripts:ro
+      - ./backend/app/repositories:/app/app/repositories:ro
+      - ./backend/app/models:/app/app/models:ro
+      - ./backend/app/core/database.py:/app/app/core/database.py:ro
+    networks:
+      - fnh-net
+      - new-api-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: fnh-frontend
+    restart: unless-stopped
+    networks:
+      - fnh-net
+
+  nginx:
+    image: nginx:alpine
+    container_name: fnh-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - fnh-net
+
+  rsshub:
+    image: docker.1ms.run/diygod/rsshub:latest
+    container_name: fnh-rsshub
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      CACHE_TYPE: redis
+      REDIS_URL: "redis://redis:6379/"
+      PUPPETEER_WS_ENDPOINT: ""
+      ALLOWLIST: "/cls/.*|/jiemian/.*|/sina/.*|/nbd/.*|/ifeng/.*|/qq/.*|/thepaper/.*|/ce\\.cn/.*|/stdaily/.*|/gov/.*|/github/.*"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - fnh-net
+
+volumes:
+  fnh_mysql_data:
+  fnh_redis_data:
+
+networks:
+  fnh-net:
+    driver: bridge
+  new-api-net:
+    external: true
+    name: new-api_new-api-network
