@@ -19,11 +19,8 @@ class CitationFlowTests(unittest.IsolatedAsyncioTestCase):
                 {"id": str(index), "type": "function", "function": {"name": name, "arguments": "{}"}}
             ]}}]})
         responses.append({"choices": [{"message": {"content": content}}]})
-        # Mandatory preflight is independent of the model-requested citation fixtures.
-        queued = {"search_local_news": [{
-            "status": "ok", "searched": True, "articles": [], "count": 0,
-            "related_candidates": [], "match_mode": "none", "scope": {},
-        }]}
+        # The model requests the tools itself; results are queued per tool name.
+        queued = {}
         for name, result in results:
             queued.setdefault(name, []).append(result)
         executors = {name: AsyncMock(side_effect=items) for name, items in queued.items()}
@@ -48,7 +45,7 @@ class CitationFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(answer.citations), 1)
         self.assertEqual(answer.citations[0].url, "https://example.com/a")
         searches = [call for call in answer.tool_calls if call.name == "search_local_news"]
-        self.assertEqual(len(searches), 2)
+        self.assertEqual(len(searches), 1)
         self.assertEqual(len(searches[-1].result_summary), 200)
         self.assertEqual(save.await_args.kwargs["citations"][0]["index"], 1)
 

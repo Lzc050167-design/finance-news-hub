@@ -102,7 +102,7 @@ async def test_session_requires_auth(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_chat_with_mocked_llm(client: AsyncClient, db_session, news_factory):
-    """The screenshot question must search before a no-tool, stale model reply."""
+    """The model itself searches before its (stale) reply; the answer stands as written."""
     target = await news_factory(
         id=39, title=WIRE_HEADLINE, original_url=None,
         summary="测试报道提及招股说明书，具体情况待独立核实。",
@@ -119,15 +119,25 @@ async def test_chat_with_mocked_llm(client: AsyncClient, db_session, news_factor
     stale_content = "本地数据库未检索到相关新闻。Anthropic目前尚未上市，估值3500亿美元。"
     snapshots = []
 
-    async def no_tool_reply(messages):
+    tool_call_response = {
+        "choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [{
+            "id": "call_1", "type": "function",
+            "function": {"name": "search_local_news", "arguments": json.dumps({"keyword": WIRE_HEADLINE})},
+        }]}}],
+        "usage": {"total_tokens": 30},
+    }
+
+    async def replies(messages):
         snapshots.append(copy.deepcopy(messages))
+        if len(snapshots) == 1:
+            return tool_call_response
         return {
             "choices": [{"message": {"role": "assistant", "content": stale_content}}],
             "usage": {"total_tokens": 50},
         }
 
     with patch("app.agent.service.AgentService._call_llm", new_callable=AsyncMock) as mock_call:
-        mock_call.side_effect = no_tool_reply
+        mock_call.side_effect = replies
         resp = await client.post(
             f"/api/v1/agent/sessions/{session_id}/chat",
             json={"message": SCREENSHOT_QUESTION},
@@ -135,27 +145,21 @@ async def test_chat_with_mocked_llm(client: AsyncClient, db_session, news_factor
         )
 
     assert resp.status_code == 200
-    mock_call.assert_awaited_once()
-    # Inspect the first model input: these must be real DB results, not a mocked tool.
-    preflight_message = next(message for message in snapshots[0] if message["role"] == "tool")
-    preflight_call = next(message for message in snapshots[0] if message.get("tool_calls"))["tool_calls"][0]
-    assert preflight_message["tool_call_id"] == preflight_call["id"]
-    assert preflight_call["function"]["name"] == "search_local_news"
-    assert json.loads(preflight_call["function"]["arguments"]) == {"keyword": WIRE_HEADLINE}
-    result = json.loads(preflight_message["content"])
+    assert mock_call.await_count == 2
+    # Inspect the first model input: no tool results yet, the model must choose to search.
+    assert all(message["role"] != "tool" for message in snapshots[0])
+    # The search ran against the real DB.
+    tool_message = next(message for message in snapshots[1] if message["role"] == "tool")
+    result = json.loads(tool_message["content"])
     assert result["status"] == "ok"
     assert result["searched"] is True
     assert result["match_mode"] == "exact_title"
-    assert result["scope"]["days"] is None  # A wire dateline is not an explicit date filter.
-    assert result["scope"]["date_from"] is None
-    assert result["scope"]["date_before"] is None
     assert [item["id"] for item in result["articles"]] == [39]
     assert result["articles"][0]["citation_index"] == 1
 
     data = resp.json()
-    assert data["token_usage"] == 50
-    assert len(data["tool_calls"]) == 1  # Mandatory preflight, no model-requested calls.
-    assert data["tool_calls"][0]["name"] == "search_local_news"
+    assert data["token_usage"] == 80
+    assert [call["name"] for call in data["tool_calls"]] == ["search_local_news"]
     assert data["tool_calls"][0]["arguments"] == {"keyword": WIRE_HEADLINE}
     assert data["content"] == stale_content  # non-verification replies are returned as written
     assert data["citations"] == []
@@ -188,7 +192,7 @@ async def test_chat_with_tool_call_mock(client: AsyncClient):
     )
     session_id = create_resp.json()["id"]
 
-    # First LLM call returns a tool call, second returns the final text
+    # First LLM call requests a search (the date window forces search_local_news), second is the final text
     tool_call_response = {
         "choices": [{
             "message": {
@@ -198,8 +202,8 @@ async def test_chat_with_tool_call_mock(client: AsyncClient):
                     "id": "call_1",
                     "type": "function",
                     "function": {
-                        "name": "get_latest_news",
-                        "arguments": '{"limit": 3}',
+                        "name": "search_local_news",
+                        "arguments": '{"keyword": "Fed Raises Rates"}',
                     },
                 }],
             }
@@ -229,8 +233,8 @@ async def test_chat_with_tool_call_mock(client: AsyncClient):
     assert resp.status_code == 200
     data = resp.json()
     assert "Fed Raises Rates" in data["content"]
-    assert [call["name"] for call in data["tool_calls"]] == ["search_local_news", "get_latest_news"]
-    assert data["tool_calls"][1]["arguments"] == {"limit": 3}
+    assert [call["name"] for call in data["tool_calls"]] == ["search_local_news"]
+    assert data["tool_calls"][0]["arguments"] == {"keyword": "Fed Raises Rates", "days": 7}
     assert len(data["citations"]) == 1
     assert data["citations"][0]["url"] == "https://example.com/fed-rates"
     assert data["token_usage"] == 90

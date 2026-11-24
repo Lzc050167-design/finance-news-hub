@@ -71,16 +71,16 @@ async def test_news_detail_question_returns_answer_as_written(
 ):
     target = await news_factory(**fields)
     draft = "经核查属实，Anthropic目前已上市，最新估值3500亿美元，融资130亿美元。[1]"
-    model, snapshots = _mock_model(monkeypatch, [_response(draft)])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": WIRE_HEADLINE})
+    model, snapshots = _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response(draft)])
 
     answer = await service.chat(SCREENSHOT_QUESTION)
 
-    model.assert_awaited_once()
-    preflight = _results(snapshots[0])
-    assert len(preflight) == 1
-    assert preflight[0]["match_mode"] == mode
-    assert preflight[0]["articles"][0]["id"] == target.id
-    assert preflight[0]["articles"][0]["citation_index"] == 1
+    assert model.await_count == 2
+    search = _results(snapshots[1])[0]
+    assert search["match_mode"] == mode
+    assert search["articles"][0]["id"] == target.id
+    assert search["articles"][0]["citation_index"] == 1
     assert len(answer.tool_calls) == 1
     assert answer.tool_calls[0].arguments == {"keyword": WIRE_HEADLINE}
     assert answer.content == draft  # non-verification answers are not rewritten
@@ -95,12 +95,13 @@ async def test_non_verification_answer_is_returned_as_written(
 ):
     target = await news_factory()
     stale_content = "本地数据库未检索到相关新闻。[1]"
-    model, snapshots = _mock_model(monkeypatch, [_response(stale_content)])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": HEADLINE})
+    model, snapshots = _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response(stale_content)])
 
     answer = await service.chat(f"请介绍「{HEADLINE}」")
 
-    model.assert_awaited_once()
-    assert _results(snapshots[0])[0]["articles"][0]["id"] == target.id
+    assert model.await_count == 2
+    assert _results(snapshots[1])[0]["articles"][0]["id"] == target.id
     assert answer.content == stale_content
     assert [citation.url for citation in answer.citations] == [target.original_url]
 
@@ -115,13 +116,14 @@ async def test_empty_current_search_cannot_reuse_history_or_model_facts(
         db_session, session_id=service._agent_session.id, role="assistant", content=historic_claim,
         citations=[{"index": 99, "title": "旧消息", "source": "旧来源", "url": "https://example.test/old"}],
     )
-    model, snapshots = _mock_model(monkeypatch, [_response(historic_claim)])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "QXZ902"})
+    model, snapshots = _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response(historic_claim)])
 
     answer = await service.chat("请核查「QXZ902」")
 
-    model.assert_awaited_once()
+    assert model.await_count == 2
     assert any(message.get("content") == historic_claim for message in snapshots[0])
-    result = _results(snapshots[0])[0]
+    result = _results(snapshots[1])[0]
     assert result["searched"] is True
     assert result["match_mode"] == "none"
     assert result["articles"] == result["related_candidates"] == []
@@ -142,12 +144,13 @@ async def test_empty_current_search_cannot_reuse_history_or_model_facts(
 async def test_or_only_candidates_cannot_support_a_target_claim(service, news_factory, monkeypatch):
     await news_factory(title="Anthropic研究更新")
     await news_factory(title="加拿大 IPO 市场观察")
-    model, snapshots = _mock_model(monkeypatch, [_response("目标新闻已经核实，已提交招股说明书。[1]")])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "Anthropic 加拿大 IPO"})
+    model, snapshots = _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response("目标新闻已经核实，已提交招股说明书。[1]")])
 
     answer = await service.chat("请核查「Anthropic 加拿大 IPO」")
 
-    model.assert_awaited_once()
-    result = _results(snapshots[0])[0]
+    assert model.await_count == 2
+    result = _results(snapshots[1])[0]
     assert result["match_mode"] == "related_candidates"
     assert result["related_count"] == 2
     assert result["articles"] == []
@@ -166,7 +169,8 @@ async def test_failed_sql_search_is_not_reported_as_no_news_and_reply_is_saved(
 ):
     await news_factory()
     draft = "本地没有记录。Anthropic目前已上市。[1]"
-    model, snapshots = _mock_model(monkeypatch, [_response(draft)])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": WIRE_HEADLINE})
+    model, snapshots = _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response(draft)])
     failed_selects = []
 
     def fail_news_select(conn, cursor, statement, parameters, context, executemany):
@@ -183,8 +187,8 @@ async def test_failed_sql_search_is_not_reported_as_no_news_and_reply_is_saved(
         event.remove(engine, "before_cursor_execute", fail_news_select)
 
     assert failed_selects
-    model.assert_awaited_once()
-    result = _results(snapshots[0])[0]
+    assert model.await_count == 2
+    result = _results(snapshots[1])[0]
     assert result["status"] == "tool_failed"
     assert result["searched"] is False
     assert answer.citations == []  # [1] refers to nothing retrieved
@@ -198,16 +202,17 @@ async def test_failed_sql_search_is_not_reported_as_no_news_and_reply_is_saved(
 @pytest.mark.asyncio
 async def test_llm_failure_returns_retry_notice_without_excerpts(service, news_factory, monkeypatch):
     target = await news_factory(original_url=None)
-    model, snapshots = _mock_model(monkeypatch, [RuntimeError("fixture LLM unavailable")])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": WIRE_HEADLINE})
+    model, snapshots = _mock_model(monkeypatch, [_response(tool_calls=[search_call]), RuntimeError("fixture LLM unavailable")])
 
     answer = await service.chat(SCREENSHOT_QUESTION)
 
-    model.assert_awaited_once()
-    assert _results(snapshots[0])[0]["articles"][0]["id"] == target.id
+    assert model.await_count == 2
+    assert _results(snapshots[1])[0]["articles"][0]["id"] == target.id
     assert answer.citations == []
     assert answer.content == "本次未能生成回答，可换个问法或稍后重试。"
     assert "资料摘录" not in answer.content
-    assert answer.token_usage == 0
+    assert answer.token_usage == 11
 
 
 @pytest.mark.asyncio
@@ -238,6 +243,75 @@ async def test_repeated_truncation_stops_after_continuation_cap(service, monkeyp
 
 
 @pytest.mark.asyncio
+async def test_searchlog_answer_is_rewritten_once(service, news_factory, monkeypatch):
+    await news_factory(title="房贷利率升至7%", summary="美国30年期房贷利率升至7%。",
+                       published_at=datetime.now(timezone.utc))
+    draft = "本轮检索：直接含“利率”关键词的报道 零篇 [1]；含“GDP”“CPI”的报道未命中；仅检索到3篇片段。"
+    _mock_model(monkeypatch, [_response(draft)])
+    rewrite = AsyncMock(return_value="近7天找到1篇利率相关报道：美国房贷利率升至7%。[1]")
+    monkeypatch.setattr(AgentService, "_rewrite_searchlog", rewrite)
+
+    answer = await service.chat("帮我整理最近的利率新闻")
+
+    rewrite.assert_awaited_once_with("帮我整理最近的利率新闻", draft)
+    assert answer.content == "近7天找到1篇利率相关报道：美国房贷利率升至7%。[1]"
+
+
+@pytest.mark.asyncio
+async def test_single_scope_mention_is_not_rewritten(service, news_factory, monkeypatch):
+    await news_factory(title="房贷利率升至7%", summary="美国30年期房贷利率升至7%。",
+                       published_at=datetime.now(timezone.utc))
+    draft = "近7天仅检索到3篇相关报道。美国房贷利率升至7%。[1]"
+    _mock_model(monkeypatch, [_response(draft)])
+    rewrite = AsyncMock()
+    monkeypatch.setattr(AgentService, "_rewrite_searchlog", rewrite)
+
+    answer = await service.chat("最近的利率新闻")
+
+    rewrite.assert_not_awaited()
+    assert answer.content == draft
+
+
+@pytest.mark.asyncio
+async def test_theme_roundup_model_web_searches_when_local_is_empty(service, monkeypatch):
+    monkeypatch.setattr("app.agent.service.web_search_available", lambda: True)
+    web = AsyncMock(return_value={"status": "ok", "searched": True, "count": 2, "results": [
+        {"title": "宏观政策观察", "snippet": "近期宏观政策动向。", "url": "https://example.test/macro", "source": "测试媒体"},
+    ]})
+    monkeypatch.setitem(TOOL_EXECUTORS, "web_search", web)
+    local_call = AgentService._tool_call("search_local_news", {"keyword": "宏观经济"})
+    web_call = AgentService._tool_call("web_search", {"query": "宏观经济"})
+    _mock_model(monkeypatch, [
+        _response(tool_calls=[local_call]),
+        _response(tool_calls=[web_call]),
+        _response("报道事实：宏观方面可关注政策动向。[1]"),
+    ])
+
+    answer = await service.chat("梳理近期宏观经济新闻，区分事实和分析。")
+
+    web.assert_awaited_once()
+    assert web.await_args.kwargs == {"query": "宏观经济"}  # the model controls its own web query
+    assert any(tool.name == "web_search" and tool.status == "ok" for tool in answer.tool_calls)
+    assert any(citation.origin == "web" for citation in answer.citations)
+
+
+@pytest.mark.asyncio
+async def test_model_may_answer_without_searching(service, news_factory, monkeypatch):
+    for index in range(4):
+        await news_factory(title=f"利率动态{index}", summary=f"利率动态{index}内容。", published_at=datetime.now(timezone.utc))
+    monkeypatch.setattr("app.agent.service.web_search_available", lambda: True)
+    web = AsyncMock()
+    monkeypatch.setitem(TOOL_EXECUTORS, "web_search", web)
+    _mock_model(monkeypatch, [_response("最近没有查到直接相关的宏观报道，可以换一个关键词再试。")])
+
+    answer = await service.chat("梳理近期宏观经济新闻，区分事实和分析。")
+
+    web.assert_not_awaited()
+    assert answer.tool_calls == []  # the model chose not to retrieve
+    assert answer.content == "最近没有查到直接相关的宏观报道，可以换一个关键词再试。"
+
+
+@pytest.mark.asyncio
 async def test_complete_answer_triggers_no_continuation(service, monkeypatch):
     model, snapshots = _mock_model(monkeypatch, [_response("完整回答。", finish_reason="stop")])
 
@@ -249,38 +323,28 @@ async def test_complete_answer_triggers_no_continuation(service, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_invalid_category_retry_and_later_model_search_keep_explicit_dates(
+async def test_invalid_category_surfaces_error_and_dates_are_enforced(
     service, news_factory, monkeypatch
 ):
-    target = await news_factory()
-    await news_factory(published_at=datetime(2026, 11, 20, tzinfo=timezone.utc))
-    await news_factory(published_at=datetime(2026, 11, 17, tzinfo=timezone.utc))
+    await news_factory()
     tool_call = AgentService._tool_call("search_local_news", {
-        "keyword": "Anthropic", "start_date": "2027-01-01", "end_date": "2027-01-02",
+        "keyword": "Anthropic", "category": "missing-category",
     })
     model, snapshots = _mock_model(monkeypatch, [
-        _response(tool_calls=[tool_call]), _response("本地没有记录。"),
+        _response(tool_calls=[tool_call]), _response("该分类无效，无法在指定分类内检索，请更正分类后重试。"),
     ])
     question = f"请核查「{WIRE_HEADLINE}」 分类：missing-category 从2026年11月18日至2026/11/19"
 
     answer = await service.chat(question)
 
     assert model.await_count == 2
-    initial = _results(snapshots[0])
-    assert [result["status"] for result in initial] == ["invalid_category", "ok"]
-    assert initial[0]["searched"] is False
-    assert len(answer.tool_calls) == 3
+    result = _results(snapshots[1])[0]
+    assert result["status"] == "invalid_category"
+    assert result["searched"] is False
     assert answer.tool_calls[0].arguments["category"] == "missing-category"
-    for call in answer.tool_calls:
-        assert call.arguments["start_date"] == "2026-11-18"
-        assert call.arguments["end_date"] == "2026-11-19"
-    assert all("category" not in call.arguments for call in answer.tool_calls[1:])
-    for result in _results(snapshots[1])[1:]:
-        assert result["scope"]["start_date"] == "2026-11-18"
-        assert result["scope"]["end_date"] == "2026-11-19"
-        assert result["scope"]["category"] is None
-        assert [item["id"] for item in result["articles"]] == [target.id]
-    assert [citation.url for citation in answer.citations] == [target.original_url]
+    assert answer.tool_calls[0].arguments["start_date"] == "2026-11-18"
+    assert answer.tool_calls[0].arguments["end_date"] == "2026-11-19"
+    assert answer.citations == []
     assert "分类校验失败：missing-category" in answer.content
     assert "不代表原分类内命中" in answer.content
 
@@ -305,13 +369,12 @@ async def test_valid_category_and_recent_window_cannot_be_overridden_by_model(
 
     assert model.await_count == 2
     results = _results(snapshots[1])
-    for result in results[:2]:
-        assert result["scope"]["category"] == "technology"
-        assert result["scope"]["days"] == 14
-        assert [item["id"] for item in result["articles"]] == [target.id]
-    assert answer.tool_calls[1].arguments == {"keyword": "Anthropic", "category": "technology", "days": 14}
-    assert results[2]["status"] == "invalid_arguments"
-    assert results[2]["searched"] is False  # latest cannot represent the requested date window
+    assert results[0]["scope"]["category"] == "technology"
+    assert results[0]["scope"]["days"] == 14
+    assert [item["id"] for item in results[0]["articles"]] == [target.id]
+    assert answer.tool_calls[0].arguments == {"keyword": "Anthropic", "category": "technology", "days": 14}
+    assert results[1]["status"] == "invalid_arguments"
+    assert results[1]["searched"] is False  # latest cannot represent the requested date window
     assert [citation.url for citation in answer.citations] == [target.original_url]
     assert "部分工具查询失败" in answer.content
 
@@ -319,12 +382,13 @@ async def test_valid_category_and_recent_window_cannot_be_overridden_by_model(
 @pytest.mark.asyncio
 async def test_invalid_explicit_date_is_not_silently_removed(service, news_factory, monkeypatch):
     await news_factory()
-    model, snapshots = _mock_model(monkeypatch, [_response("目标已核实。[1]")])
+    tool_call = AgentService._tool_call("search_local_news", {"keyword": HEADLINE})
+    model, snapshots = _mock_model(monkeypatch, [_response(tool_calls=[tool_call]), _response("目标已核实。[1]")])
 
     answer = await service.chat(f"请核查「{HEADLINE}」 日期：2026-02-30")
 
-    model.assert_awaited_once()
-    result = _results(snapshots[0])[0]
+    assert model.await_count == 2
+    result = _results(snapshots[1])[0]
     assert result["status"] == "invalid_arguments"
     assert result["searched"] is False
     assert answer.tool_calls[0].arguments == {
@@ -339,7 +403,8 @@ async def test_invalid_explicit_date_is_not_silently_removed(service, news_facto
 async def test_non_verification_claims_are_not_reviewed(service, news_factory, monkeypatch):
     await news_factory(summary="测试报道未提供估值或上市状态。")
     draft = "Anthropic目前已上市，最新估值3500亿美元。[1]"
-    _mock_model(monkeypatch, [_response(draft)])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": HEADLINE})
+    _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response(draft)])
 
     answer = await service.chat(f"请介绍「{HEADLINE}」")
 
@@ -367,7 +432,8 @@ def _mock_review(monkeypatch, *, rejected=(), conflicts_addressed=True):
 async def test_supported_paraphrase_and_analysis_survive_verification_request(service, news_factory, monkeypatch):
     await news_factory(title="央行降低政策利率", summary="央行宣布下调政策利率25个基点，旨在降低融资成本。")
     answer_text = "报道显示政策利率有所下调，但这并不等于传导已经完成。[1]\n\n分析判断：降息可能降低融资成本，实际效果取决于银行传导。[1]"
-    _mock_model(monkeypatch, [_response(answer_text)])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "央行降低政策利率"})
+    _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response(answer_text)])
     _mock_review(monkeypatch)
     answer = await service.chat("请核查「央行降低政策利率」")
     assert answer.content == answer_text
@@ -378,7 +444,8 @@ async def test_supported_paraphrase_and_analysis_survive_verification_request(se
 @pytest.mark.asyncio
 async def test_only_unsupported_paragraph_is_removed(service, news_factory, monkeypatch):
     await news_factory(title="央行降低政策利率", summary="央行下调政策利率25个基点。")
-    _mock_model(monkeypatch, [_response("报道事实：央行降息25个基点。[1]\n\n企业利润必然翻倍。[1]")])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "央行降低政策利率"})
+    _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response("报道事实：央行降息25个基点。[1]\n\n企业利润必然翻倍。[1]")])
     _mock_review(monkeypatch, rejected=("必然翻倍",))
     answer = await service.chat("请核查「央行降低政策利率」")
     assert answer.content.startswith("报道事实：央行降息25个基点。[1]")
@@ -391,7 +458,8 @@ async def test_only_unsupported_paragraph_is_removed(service, news_factory, monk
 async def test_conflicting_sources_cannot_be_silently_resolved(service, news_factory, monkeypatch):
     await news_factory(title="项目进度", summary="甲媒体称项目已经投产。")
     await news_factory(title="项目进度", summary="乙媒体称项目尚未投产。")
-    _mock_model(monkeypatch, [_response("项目已经投产，已核实。[1]")])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "项目进度"})
+    _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response("项目已经投产，已核实。[1]")])
     _mock_review(monkeypatch, conflicts_addressed=False)
     answer = await service.chat("核查「项目进度」")
     assert "项目已经投产，已核实" not in answer.content
@@ -408,7 +476,8 @@ async def test_attributed_conflict_and_uncertainty_survive(service, news_factory
     await news_factory(title="项目进度", summary="甲媒体称项目已经投产。")
     await news_factory(title="项目进度", summary="乙媒体称项目尚未投产。")
     text = "目前不能确认项目是否投产，两份报道存在分歧。[1][2]\n\n报道事实：乙称尚未投产；甲称已投产。[1][2]\n\n下一步需要查阅项目方正式公告。"
-    _mock_model(monkeypatch, [_response(text)])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "项目进度"})
+    _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response(text)])
     _mock_review(monkeypatch)
     answer = await service.chat("核查「项目进度」")
     assert answer.content == text
@@ -419,8 +488,8 @@ async def test_recent_roundup_defaults_to_seven_days_without_query_logs(service,
     await news_factory(title="AI算力投资", summary="AI算力投资增加。", published_at=datetime.now(timezone.utc) - timedelta(days=1))
     await news_factory(title="AI历史消息", published_at=datetime.now(timezone.utc) - timedelta(days=60))
     text = "近期可关注AI算力投入增加这一事件。[1]\n\n报道事实：算力投资增加。[1]\n\n分析判断：投入可能推动基础设施需求，仍取决于项目落地。[1]"
-    _mock_model(monkeypatch, [_response(text)])
-    _mock_review(monkeypatch)
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "AI"})
+    _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response(text)])
     answer = await service.chat("最近 AI 行业有哪些值得关注的新闻？请附来源。")
     assert answer.tool_calls[0].arguments == {"days": 7, "keyword": "AI"}
     assert answer.content.startswith("近期可关注")
@@ -437,8 +506,8 @@ async def test_follow_up_retrieves_fresh_evidence_with_previous_topic_and_range(
     await news_factory(title="AI投资", summary="AI投资增加。", published_at=datetime.now(timezone.utc) - timedelta(days=1))
     await AgentRepository.save_message(db_session, session_id=service._agent_session.id, role="user", content="最近 AI 行业有哪些新闻？")
     await AgentRepository.save_message(db_session, session_id=service._agent_session.id, role="assistant", content="旧事实。[99]")
-    _mock_model(monkeypatch, [_response("分析判断：投资增加可能影响算力需求。[1]")])
-    _mock_review(monkeypatch)
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "AI"})
+    _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response("分析判断：投资增加可能影响算力需求。[1]")])
     answer = await service.chat("那对产业链有什么影响？")
     assert answer.tool_calls[0].arguments == {"keyword": "AI", "days": 7}
     assert answer.content.startswith("分析判断")
@@ -463,7 +532,8 @@ async def test_unconfigured_web_is_not_executed_and_has_action(service, monkeypa
     monkeypatch.setattr("app.agent.service.web_search_available", lambda: False)
     web = AsyncMock()
     monkeypatch.setitem(TOOL_EXECUTORS, "web_search", web)
-    _mock_model(monkeypatch, [_response("未找到")])
+    call = AgentService._tool_call("web_search", {"query": "不存在的目标"})
+    _mock_model(monkeypatch, [_response(tool_calls=[call]), _response("未找到")])
     answer = await service.chat("请核查「不存在的目标」")
     web.assert_not_awaited()
     assert any(tool.status == "not_configured" and tool.action == "contact_admin" for tool in answer.tool_calls)
@@ -473,24 +543,25 @@ async def test_unconfigured_web_is_not_executed_and_has_action(service, monkeypa
 
 
 @pytest.mark.asyncio
-async def test_enabled_web_fills_empty_local_search_and_keeps_range(service, monkeypatch):
+async def test_enabled_web_fills_empty_local_search_for_roundup(service, monkeypatch):
     monkeypatch.setattr("app.agent.service.web_search_available", lambda: True)
     web = AsyncMock(return_value={"status": "ok", "searched": True, "count": 1, "results": [
         {"title": "AI投资消息", "snippet": "AI投资增加。", "url": "https://example.test/ai", "source": "测试媒体"},
     ]})
     monkeypatch.setitem(TOOL_EXECUTORS, "web_search", web)
-    _mock_model(monkeypatch, [_response("报道事实：AI投资增加。[1]")])
-    _mock_review(monkeypatch)
+    call = AgentService._tool_call("web_search", {"query": "AI"})
+    _mock_model(monkeypatch, [_response(tool_calls=[call]), _response("报道事实：AI投资增加。[1]")])
     answer = await service.chat("近期 AI 有哪些新闻？")
     web.assert_awaited_once()
-    assert web.await_args.kwargs == {"query": "AI", "days": 7}
+    assert web.await_args.kwargs == {"query": "AI"}  # the model controls its own web query
     assert answer.citations[0].origin == "web"
 
 
 @pytest.mark.asyncio
 async def test_review_failure_in_verification_returns_unverified_notice(service, news_factory, monkeypatch):
     await news_factory(title="AI投资", summary="报道提到AI项目仍在规划。")
-    _mock_model(monkeypatch, [_response("AI项目已全面投产，收益翻倍。[1]")])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "AI投资"})
+    _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response("AI项目已全面投产，收益翻倍。[1]")])
     monkeypatch.setattr(AgentService, "_review_answer", AsyncMock(side_effect=RuntimeError("review unavailable")))
     answer = await service.chat("请核查「AI投资」")
     assert "收益翻倍" not in answer.content
@@ -527,8 +598,8 @@ async def test_macro_roundup_searches_themes_and_preserves_analysis(service, new
     await news_factory(title="GDP增长数据", summary="GDP增长保持稳定。", published_at=now - timedelta(days=1))
     await news_factory(title="CPI数据发布", summary="CPI同比上涨。", published_at=now - timedelta(days=1))
     text = "本轮宏观资料涉及利率、增长和物价三个主题。[1][2][3]\n\n## 货币政策\n\n报道事实：政策利率下调。[1]\n\n分析判断：融资成本可能下降，取决于传导效果。[1]\n\n## 增长与物价\n\n报道事实：GDP保持增长，CPI同比上涨。[2][3]"
-    _mock_model(monkeypatch, [_response(text)])
-    _mock_review(monkeypatch)
+    calls = [AgentService._tool_call("search_local_news", {"keyword": keyword}) for keyword in ("宏观经济", "利率", "GDP", "CPI")]
+    _mock_model(monkeypatch, [_response(tool_calls=calls), _response(text)])
     answer = await service.chat("梳理近期宏观经济新闻，区分事实和分析。")
     assert {call.arguments.get("keyword") for call in answer.tool_calls} == {"宏观经济", "利率", "GDP", "CPI"}
     assert all(call.arguments.get("days") == 7 for call in answer.tool_calls)
@@ -573,7 +644,8 @@ def test_extra_out_of_range_review_checks_are_ignored_not_fatal():
 @pytest.mark.asyncio
 async def test_rejected_analysis_does_not_leave_empty_heading(service, news_factory, monkeypatch):
     await news_factory(title="政策利率", summary="政策利率下调25个基点。")
-    _mock_model(monkeypatch, [_response("报道事实：利率下调。[1]\n分析判断：\n收益必然翻倍。[1]\n不确定性：\n需要观察实际传导。")])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "政策利率"})
+    _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response("报道事实：利率下调。[1]\n分析判断：\n收益必然翻倍。[1]\n不确定性：\n需要观察实际传导。")])
     _mock_review(monkeypatch, rejected=("必然翻倍",))
     answer = await service.chat("请核查「政策利率」的降息情况")
     assert "分析判断：" not in answer.content
@@ -592,8 +664,8 @@ async def test_rejected_analysis_does_not_leave_empty_heading(service, news_fact
 ])
 async def test_personalized_formats_survive_evidence_review_unchanged(service, news_factory, monkeypatch, instruction, draft):
     await news_factory(title="政策利率", summary="央行下调政策利率25个基点，旨在降低融资成本，传导效果待观察。")
-    _mock_model(monkeypatch, [_response(draft)])
-    _mock_review(monkeypatch)
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "政策利率"})
+    _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response(draft)])
     answer = await service.chat(f"「政策利率」：{instruction}")
     assert answer.content == draft
     assert "报道事实：" not in answer.content
@@ -605,7 +677,8 @@ async def test_personalized_formats_survive_evidence_review_unchanged(service, n
 async def test_partial_rejection_preserves_table_rows_and_original_line_breaks(service, news_factory, monkeypatch):
     await news_factory(title="政策利率", summary="政策利率下调，传导效果待观察。")
     table = "| 项目 | 说明 |\n| --- | --- |\n| 变化 | 政策利率下调。[1] |\n| 限制 | 传导效果待观察。[1] |"
-    _mock_model(monkeypatch, [_response(table + "\n\n收入必然翻倍。[1]")])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "政策利率"})
+    _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response(table + "\n\n收入必然翻倍。[1]")])
     _mock_review(monkeypatch, rejected=("必然翻倍",))
     answer = await service.chat("「政策利率」请核查降息幅度，用表格对比")
     assert table in answer.content
@@ -634,7 +707,8 @@ async def test_reviewer_receives_user_preferences_but_not_old_answer_as_evidence
     previous = "「政策利率」请用口语解释，只用本地"
     await AgentRepository.save_message(db_session, session_id=service._agent_session.id, role="user", content=previous)
     await AgentRepository.save_message(db_session, session_id=service._agent_session.id, role="assistant", content="虚构旧事实。[99]")
-    _mock_model(monkeypatch, [_response("利率下调了。[1]")])
+    search_call = AgentService._tool_call("search_local_news", {"keyword": "政策利率"})
+    _mock_model(monkeypatch, [_response(tool_calls=[search_call]), _response("利率下调了。[1]")])
     review = AsyncMock(return_value={"checks": [{"id": 0, "kind": "fact", "supported": True, "citations": [1],
         "quotes": [{"citation": 1, "text": "政策利率下调。"}]}], "conflicts_addressed": True})
     monkeypatch.setattr(service, "_review_answer", review)
@@ -673,14 +747,15 @@ async def test_empty_search_keeps_non_verification_answer(service, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_greeting_never_searches_and_keeps_friendly_reply(service, monkeypatch):
+@pytest.mark.parametrize("question", ["你好，请介绍一下你自己", "你好，请介绍一下自己"])
+async def test_greeting_never_searches_and_keeps_friendly_reply(service, monkeypatch, question):
     monkeypatch.setattr("app.agent.service.web_search_available", lambda: True)
     web = AsyncMock()
     monkeypatch.setitem(TOOL_EXECUTORS, "web_search", web)
     _mock_model(monkeypatch, [_response("你好！我是 FNH 财经新闻助手，想了解哪方面的财经新闻？")])
     monkeypatch.setattr(service, "_review_answer", AsyncMock(return_value={"checks": [{"id": 0, "kind": "conversation",
         "supported": True, "citations": [], "quotes": []}], "conflicts_addressed": True}))
-    answer = await service.chat("你好，请介绍一下你自己")
+    answer = await service.chat(question)
     assert answer.tool_calls == []
     web.assert_not_awaited()
     assert answer.content == "你好！我是 FNH 财经新闻助手，想了解哪方面的财经新闻？"
@@ -720,7 +795,11 @@ async def test_conversation_answer_with_citation_example_markers_is_preserved(se
     assert answer.citations == []
 
 
-@pytest.mark.parametrize("question", ["你好", "你好呀", "在吗", "谢谢", "再见", "介绍一下你自己", "你是谁", "你能做什么"])
+@pytest.mark.parametrize("question", [
+    "你好", "你好呀", "在吗", "谢谢", "再见",
+    "介绍一下你自己", "介绍一下自己", "介绍下自己", "介绍自己", "你好，请介绍一下自己",
+    "你是谁", "你能做什么",
+])
 def test_small_talk_is_conversation_intent(question):
     context = AgentService._query_context(question, [])
     assert context["intent"] == "conversation"
